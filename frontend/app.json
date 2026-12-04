@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "Мотив · Поддержка",
+    "slug": "motiv-enigmahack",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}

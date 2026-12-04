@@ -1,0 +1,18 @@
+import { Platform } from 'react-native';
+
+const localUrl = Platform.OS === 'android' ? 'http://10.0.2.2:3000' : 'http://localhost:3000';
+const baseUrl = process.env.EXPO_PUBLIC_API_URL ?? (Platform.OS === 'web' ? '' : localUrl);
+
+export async function request(path, { token, data } = {}) {
+  const headers = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (data) headers['Content-Type'] = 'application/json';
+  const response = await fetch(`${baseUrl}/api${path}`, {
+    method: data ? 'POST' : 'GET',
+    headers,
+    body: data ? JSON.stringify(data) : undefined,
+  });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.message ?? 'Не удалось выполнить запрос.');
+  return payload;
+}

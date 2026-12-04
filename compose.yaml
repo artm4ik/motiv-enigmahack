@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-motiv}
+      POSTGRES_USER: ${POSTGRES_USER:-motiv}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-motiv-local-only}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  ml:
+    build: ./ml
+    environment:
+      ML_BASE_URL: ${ML_BASE_URL:-}
+      ML_MODEL: ${ML_MODEL:-}
+      ML_API_KEY: ${ML_API_KEY:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  backend:
+    build: ./backend
+    environment:
+      DEMO_MODE: "true"
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-motiv}
+      PGUSER: ${POSTGRES_USER:-motiv}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-motiv-local-only}
+      ML_URL: http://ml:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      ml:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 3s
+      retries: 15
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:${APP_PORT:-8080}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  postgres-data:

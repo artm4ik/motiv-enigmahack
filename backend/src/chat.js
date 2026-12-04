@@ -1,0 +1,100 @@
+import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js';
+import { diagnoseInternet, rubles } from './billing/diagnostics.js';
+
+const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
+
+export async function getBilling(db, id) {
+  const { rows } = await db.query('SELECT services FROM demo_services WHERE subscriber_id = $1', [id]);
+  return getDemoBilling(id, rows[0]?.services);
+}
+
+export function serviceOffer(code, operation) {
+  const service = serviceCatalog[code];
+  return { code, operation, name: service.name, price: rubles(service.price), terms: service.terms };
+}
+
+async function classify(text) {
+  try {
+    const url = process.env.ML_URL ?? 'http://127.0.0.1:8000';
+    const response = await fetch(new URL('/classify', url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal: AbortSignal.timeout(4500),
+    });
+    if (!response.ok) return 'unclear';
+    const { intent } = await response.json();
+    return intents.has(intent) ? intent : 'unclear';
+  } catch {
+    return 'unclear';
+  }
+}
+
+function chooseService(text) {
+  if (/доступн.{0,8}интернет/i.test(text)) return 2027;
+  if (/мобильн.{0,8}интернет/i.test(text)) return 1244;
+  if (/пакет|3\s*гб/i.test(text)) return 3003;
+  return null;
+}
+
+export async function answerChat(db, id, text) {
+  if (/(?:\+?7|8)?[\s(-]*9\d{2}[\s)\-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/.test(text)) {
+    return { type: 'text', intent: 'restricted', text: 'Могу проверить данные номера, с которого вы вошли.' };
+  }
+  const intent = await classify(text);
+  if (intent === 'internet') {
+    const diagnostic = diagnoseInternet(await getBilling(db, id));
+    const { serviceCode, operation, text: message, ...data } = diagnostic;
+    return {
+      ...data,
+      type: 'diagnostic',
+      intent,
+      text: message,
+      offer: serviceCode ? serviceOffer(serviceCode, operation ?? 'activate') : undefined,
+      topics: diagnostic.reason === 'normal' ? ['Не помогло, позови оператора'] : undefined,
+    };
+  }
+  if (intent === 'account') {
+    const billing = await getBilling(db, id);
+    return {
+      type: 'account',
+      intent,
+      text: 'Данные по вашему номеру',
+      fields: [
+        ['Тариф', billing.tariff],
+        ['Баланс', rubles(billing.balance)],
+        ['Остаток', `${billing.remainingGb} ГБ`],
+        ['Следующее списание', billing.nextCharge],
+      ],
+    };
+  }
+  if (intent === 'charges') {
+    return {
+      type: 'charges',
+      intent,
+      text: 'Последние операции по вашему номеру',
+      fields: recentCharges.map(charge => [`${charge.date} · ${charge.name}`, rubles(charge.amount)]),
+      topics: ['Отключить пакет 3 ГБ', 'Попросить возврат'],
+    };
+  }
+  if (intent === 'activate' || intent === 'deactivate') {
+    const code = chooseService(text);
+    if (code) {
+      return { type: 'service', intent, text: 'Проверьте цену и условия услуги.', offer: serviceOffer(code, intent) };
+    }
+    return { type: 'clarification', intent, text: 'Как называется услуга, которую вы хотите изменить?' };
+  }
+  if (intent === 'handoff') {
+    return {
+      type: 'handoff',
+      intent,
+      text: 'В деморежиме обращение отмечено для передачи оператору.',
+    };
+  }
+  return {
+    type: 'clarification',
+    intent,
+    text: 'Подскажите, с чем помочь?',
+    topics: ['Не работает интернет', 'Проверить баланс', 'Почему списали деньги?'],
+  };
+}
