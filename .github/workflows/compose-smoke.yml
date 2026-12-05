@@ -19,6 +19,10 @@ jobs:
           node-version: '24'
       - name: Run frontend regression tests
         run: node --test frontend/test/*.test.mjs
+      - name: Check synthetic ML regression sets
+        run: |
+          python3 ml/validate.py --review --require-all
+          python3 ml/validate.py --holdout --require-all
       - run: docker compose up --build --wait --wait-timeout 120
       - name: Run backend regression tests
         run: docker compose exec -T backend npm test
