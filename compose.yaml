@@ -1,20 +1,42 @@
 services:
   db:
-    image: postgres:17-alpine
+    image: ${COMPOSE_PROJECT_NAME:-motiv}-postgres:local
+    build:
+      context: ./backend/db
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-motiv}
       POSTGRES_USER: ${POSTGRES_USER:-motiv}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-motiv-local-only}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+    networks: [data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 3s
       timeout: 3s
       retries: 20
+  db-migrate:
+    image: ${COMPOSE_PROJECT_NAME:-motiv}-postgres:local
+    pull_policy: never
+    command: ["sh", "/migrations/migrate.sh"]
+    environment:
+      DEMO_MODE: ${DEMO_MODE:-true}
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-motiv}
+      PGUSER: ${POSTGRES_USER:-motiv}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-motiv-local-only}
+      DB_APP_PASSWORD: ${DB_APP_PASSWORD:-motiv-app-local-only}
+    volumes:
+      - ./backend/db:/migrations:ro
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
   ml:
     build: ./ml
+    networks: [classification]
     environment:
+      BIND_HOST: 0.0.0.0
       ML_BASE_URL: ${ML_BASE_URL:-}
       ML_MODEL: ${ML_MODEL:-}
       ML_API_KEY: ${ML_API_KEY:-}
@@ -28,24 +50,29 @@ services:
   backend:
     build: ./backend
     environment:
+      BIND_HOST: 0.0.0.0
       DEMO_MODE: ${DEMO_MODE:-true}
       STAND_URL: ${STAND_URL:-https://hackathon.motivtelecom.ru}
       CLIENT_ID: ${CLIENT_ID:-}
       CLIENT_SECRET: ${CLIENT_SECRET:-}
       DATA_KEY: ${DATA_KEY:-}
       CAPTCHA_URL: ${CAPTCHA_URL:-}
+      STAND_LEGACY_TOKEN_LINKS: ${STAND_LEGACY_TOKEN_LINKS:-false}
+      DB_RUN_MIGRATIONS: 'false'
+      DB_REQUIRE_RESTRICTED_ROLE: 'true'
       PGHOST: db
       PGDATABASE: ${POSTGRES_DB:-motiv}
-      PGUSER: ${POSTGRES_USER:-motiv}
-      PGPASSWORD: ${POSTGRES_PASSWORD:-motiv-local-only}
+      PGUSER: motiv_app
+      PGPASSWORD: ${DB_APP_PASSWORD:-motiv-app-local-only}
       ML_URL: http://ml:8000
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:
-      db:
-        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
       ml:
         condition: service_healthy
+    networks: [data, classification, web]
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 4s
@@ -53,6 +80,7 @@ services:
       retries: 15
   frontend:
     build: ./frontend
+    networks: [web]
     ports:
       - "127.0.0.1:${APP_PORT:-8080}:8080"
     depends_on:
@@ -60,3 +88,8 @@ services:
         condition: service_healthy
 volumes:
   postgres-data:
+networks:
+  data:
+    internal: true
+  classification:
+  web:

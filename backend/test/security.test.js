@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDecipheriv, randomBytes } from 'node:crypto';
-import { initSecurity, issueSession, sessionFor, revoke, throttle, seal, classifyInput } from '../src/security.js';
+import { initSecurity, issueSession, sessionFor, revoke, throttle, accountActionAllowed, seal, classifyInput } from '../src/security.js';
 import { registerLive } from '../src/live.js';
 
 process.env.DATA_KEY=randomBytes(32).toString('base64');
@@ -27,6 +27,14 @@ test('remote classifier receives domain vocabulary, not personal data',()=>{
 });
 test('rate limit is bounded',()=>{
   const m=new Map();assert.equal(throttle(m,'x',2),true);assert.equal(throttle(m,'x',2),true);assert.equal(throttle(m,'x',2),false);
+});
+test('sensitive-operation quotas persist across local sessions and number formats', () => {
+  const first=sessionFor('Bearer '+issueSession('stand-first',3600,'9000001001'));
+  const second=sessionFor('Bearer '+issueSession('stand-second',3600,'79000001001'));
+  const other=sessionFor('Bearer '+issueSession('stand-other',3600,'9000001002'));
+  assert.equal(accountActionAllowed(first,'test_payment',1),true);
+  assert.equal(accountActionAllowed(second,'test_payment',1),false);
+  assert.equal(accountActionAllowed(other,'test_payment',1),true);
 });
 function fixture(){
   const routes=new Map(), app={get:(p,f)=>routes.set('GET '+p,f),post:(p,f)=>routes.set('POST '+p,f),use:()=>{}};

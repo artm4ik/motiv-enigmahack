@@ -338,7 +338,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
                 <>
                   <Text accessibilityRole="header" style={ui.heading}>Код для услуги «{challenge.offer.name}»</Text>
                   <Text style={ui.muted}>{challenge.message}</Text>
-                  {mode==='stand' && <ActionButton label={phone?'Открыть виртуальный телефон':'Получить ссылку на SMS'} onPress={()=>phone?openLink(phone):phoneLink()} disabled={Boolean(status)} secondary />}
+                  {challenge.virtualPhoneAvailable && <ActionButton label={phone?'Открыть виртуальный телефон':'Получить ссылку на SMS'} onPress={()=>phone?openLink(phone):phoneLink()} disabled={Boolean(status)} secondary />}
                   {error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
                   <TextInput accessibilityLabel="Код из SMS" keyboardType="number-pad" autoComplete="sms-otp"
                     maxLength={6} value={smsCode} editable={!status}

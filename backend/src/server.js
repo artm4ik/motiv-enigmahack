@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import express from 'express';
 import pg from 'pg';
 import { demoAccounts, recentCharges, serviceCatalog } from './billing/demo.js';
@@ -14,9 +15,19 @@ if (!demoMode) initSecurity();
 
 const app = express();
 const db = new pg.Pool({ connectionTimeoutMillis: 4000 });
-const migration = await readFile(new URL('../db/001_initial.sql', import.meta.url), 'utf8');
-await db.query(migration);
-if (!demoMode) await db.query(await readFile(new URL('../db/002_secure_audit.sql', import.meta.url), 'utf8'));
+if (process.env.DB_REQUIRE_RESTRICTED_ROLE === 'true') {
+  const { rows: [role] } = await db.query(`
+    SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls,
+           has_schema_privilege(current_user, 'public', 'CREATE') AS can_create
+      FROM pg_roles WHERE rolname = current_user
+  `);
+  if (!role || Object.values(role).some(Boolean)) throw new Error('Backend requires a restricted database role');
+}
+if (process.env.DB_RUN_MIGRATIONS !== 'false') {
+  const migration = await readFile(new URL('../db/001_initial.sql', import.meta.url), 'utf8');
+  await db.query(migration);
+  if (!demoMode) await db.query(await readFile(new URL('../db/002_secure_audit.sql', import.meta.url), 'utf8'));
+}
 
 app.disable('x-powered-by');
 app.use('/api', (req, res, next) => {
@@ -105,7 +116,8 @@ app.use((error, _req, res, next) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
-const server = app.listen(port, process.env.BIND_HOST ?? '0.0.0.0', () => console.log(`Backend listening on ${port}`));
+const server = createServer({ headersTimeout: 10000, requestTimeout: 20000 }, app);
+server.listen(port, process.env.BIND_HOST ?? '127.0.0.1', () => console.log(`Backend listening on ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => server.close(() => db.end()));
 }
