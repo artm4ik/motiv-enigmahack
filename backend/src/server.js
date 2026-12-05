@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import express from 'express';
 import pg from 'pg';
-import { demoAccounts } from './billing/demo.js';
-import { answerChat } from './chat.js';
+import { demoAccounts, recentCharges, serviceCatalog } from './billing/demo.js';
+import { answerChat, getBilling, serviceOffer } from './chat.js';
 import { confirmChallenge, startChallenge } from './actions.js';
 
 if (process.env.DEMO_MODE !== 'true') {
@@ -38,6 +38,19 @@ app.use('/api', (req, res, next) => {
   if (!account) return res.status(401).json({ message: 'Выберите тестового абонента.' });
   req.subscriberId = account.id;
   return next();
+});
+
+app.get('/api/overview', async (req, res) => {
+  const { tariff, balance, subscriptionFee, remainingGb, nextCharge, services } = await getBilling(db, req.subscriberId);
+  res.json({
+    tariff, balance, subscriptionFee, remainingGb, nextCharge,
+    charges: recentCharges,
+    services: Object.keys(serviceCatalog).map(key => {
+      const code = Number(key);
+      const active = services.includes(code);
+      return { ...serviceOffer(code, active ? 'deactivate' : 'activate'), active };
+    }),
+  });
 });
 
 app.post('/api/chat', async (req, res) => {
