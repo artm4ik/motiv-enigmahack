@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import * as stand from './billing/stand.js';
+import { buildOverview, normalizeCharges } from './billing/overview.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { issueSession, sessionFor, revoke, throttle, loginAllowed, audit, classifyInput } from './security.js';
 
@@ -14,6 +15,8 @@ function offer(s,p,code,operation) {
   const x = stand.availableOffer(p,code,operation);
   if (!x || (operation === 'deactivate' && [1740,1249].includes(code))) return undefined;
   prune(s.offers);
+  const existing=[...s.offers].find(([,v])=>same(v,x));
+  if(existing) return {offerId:existing[0],code,operation,name:x.name,price:rubles(x.priceKopecks),terms:x.terms};
   if(s.offers.size >= 30) return undefined;
   const offerId = randomUUID();
   s.offers.set(offerId,{...x,expires:clock()+expiry});
@@ -116,11 +119,12 @@ async function answer(db,s,text) {
   if (['account','balance','tariff','charge_date','package'].includes(intent)) return reply(intent,'Данные по вашему номеру',{
     type:'account',fields:[['Тариф',b.tariff],['Баланс',rubles(b.balance)],['Абонплата',rubles(b.subscriptionFee)],['Остаток',b.remainingGb+' ГБ'],['Следующее списание',b.nextCharge]],checked:['Тариф','Баланс','Пакеты']});
   if(intent === 'charges') {
-    const ops=p.detalization?.operations;
-    if(!Array.isArray(ops)||!ops.length) return reply(intent,'В детализации нет доступных операций.',{topics:operator});
-    const fields=ops.slice(0,8).map((x,i)=>[(x.date||x.datetime||'')+' · '+(x.name||x.description||x.type||'Операция')+' ('+(i+1)+')',rubles(stand.kopecks(x.price))]);
-    const paid=ops.find(x=>x.service_id && stand.allowedServices.has(Number(x.service_id)));
-    return reply(intent,'Операции из детализации вашего номера',{type:'charges',fields,offer:paid?offer(s,p,Number(paid.service_id),'deactivate'):undefined,topics:['Попросить возврат'],checked:['Детализация']});
+    const ops=normalizeCharges(p);
+    if(ops===null) return reply(intent,'Детализация сейчас недоступна.',{topics:operator});
+    if(!ops.length) return reply(intent,'В детализации нет доступных операций.',{topics:operator});
+    const fields=ops.slice(0,8).map((x,i)=>[(x.date?x.date.slice(0,10)+' · ':'')+x.name+' ('+(i+1)+')',rubles(x.amount)]);
+    const paid=ops.find(x=>stand.allowedServices.has(x.serviceCode));
+    return reply(intent,'Операции из детализации вашего номера',{type:'charges',fields,offer:paid?offer(s,p,paid.serviceCode,'deactivate'):undefined,topics:['Попросить возврат'],checked:['Детализация']});
   }
   if(intent === 'activate' || intent === 'deactivate') {
     const code=choose(text);
@@ -164,6 +168,12 @@ export function registerLive(app,db) {
     req.session=s; next();
   });
   app.post('/api/logout',async(req,res)=>{await audit(db,req.session,'logout','completed');revoke(req.get('authorization'));res.json({ok:true});});
+  app.get('/api/overview',async(req,res)=>{
+    const s=req.session,p=await stand.profile(s.token);
+    const data=buildOverview(p,(code,operation)=>offer(s,p,code,operation));
+    await audit(db,s,'overview','read');
+    res.json(data);
+  });
   app.get('/api/profile',async(req,res)=>{
     const b=stand.normalizeProfile(await stand.profile(req.session.token));
     await audit(db,req.session,'profile','read');
@@ -213,7 +223,8 @@ export function registerLive(app,db) {
   });
   app.post('/api/actions/cancel',async(req,res)=>{
     const s=req.session;
-    if(!s.actionBusy) s.pending.delete(req.body?.challengeId);
+    if(s.actionBusy) return res.status(409).json({message:'Дождитесь окончания операции.'});
+    s.pending.delete(req.body?.challengeId);
     await audit(db,s,'service_cancel','requested');
     res.json({ok:true});
   });
@@ -221,12 +232,13 @@ export function registerLive(app,db) {
     const s=req.session,{challengeId,smsCode}=req.body||{};
     prune(s.pending);
     const o=s.pending.get(challengeId);
-    if(!o||s.actionBusy||o.attempts<=0||typeof smsCode!=='string'||!/^\d{6}$/.test(smsCode)||clock()-o.issued<2000)
-      return res.status(400).json({message:'Проверьте код и срок подтверждения.'});
+    if(!o||o.attempts<=0) return res.status(400).json({code:'challenge_closed',message:'Срок подтверждения истёк. Запросите новый SMS.'});
+    if(s.actionBusy||typeof smsCode!=='string'||!/^\d{6}$/.test(smsCode)||clock()-o.issued<2000)
+      return res.status(400).json({code:'retry_later',message:'Проверьте код и повторите через несколько секунд.'});
     s.pending.delete(challengeId); s.actionBusy=true; // Consume before any network call, including ambiguous timeouts.
     try {
       const p=await stand.profile(s.token);
-      if(!same(o,stand.availableOffer(p,o.code,o.operation))) return res.status(409).json({message:'Условия изменились. Запросите новую услугу.'});
+      if(!same(o,stand.availableOffer(p,o.code,o.operation))) return res.status(409).json({code:'challenge_closed',message:'Условия изменились. Запросите новую услугу.'});
       await audit(db,s,'service_confirm','requested',{code:o.code,operation:o.operation});
       try {
         const result=await stand.confirmService(s.token,o.queryId,smsCode);
@@ -234,11 +246,28 @@ export function registerLive(app,db) {
         await audit(db,s,'service_confirm','completed',{code:o.code,operation:o.operation});
         res.json({message:o.operation==='activate'?'Услуга подключена.':'Услуга отключена.'});
       } catch(e) {
-        if(e instanceof stand.StandError && Number(e.code)===10213 && --o.attempts>0) s.pending.set(challengeId,o);
+        const incorrect=e instanceof stand.StandError && Number(e.code)===10213;
+        const retry=incorrect && --o.attempts>0 && o.expires>clock();
+        if(retry) s.pending.set(challengeId,o);
         await audit(db,s,'service_confirm','failed',{code:o.code,standCode:e.code||null});
-        throw e;
+        if(retry) return res.status(400).json({code:'incorrect_code',message:'Неверный код. Попробуйте ещё раз.'});
+        if(e instanceof stand.StandError && e.status===401) throw e;
+        return res.status(400).json({code:'challenge_closed',message:incorrect?'Попытки закончились. Запросите новый код.':'Подтверждение закрыто. Проверьте состояние услуги, при необходимости обратитесь к оператору.'});
       }
     } finally {s.actionBusy=false;}
+  });
+  app.post('/api/payment/quote',async(req,res)=>{
+    const s=req.session,amount=req.body?.amount;
+    if(!Number.isSafeInteger(amount)||amount<100||amount>1500000) return res.status(400).json({message:'Введите сумму от 1 ₽ в копейках.'});
+    if(!throttle(s.limits,'payment_quote',10)) return res.status(429).json({message:'Слишком много запросов.'});
+    const p=await stand.profile(s.token);
+    if(amount>stand.kopecks(p.payment_limit?.left_rub)) return res.status(400).json({message:'Сумма превышает доступный лимит.'});
+    prune(s.offers);
+    if(s.offers.size>=30) return res.status(409).json({message:'Слишком много предложений. Повторите позже.'});
+    const offerId=randomUUID();
+    s.offers.set(offerId,{amount,reason:'manual_topup',expires:clock()+expiry});
+    await audit(db,s,'payment_quote','issued',{amount});
+    res.json({offerId,label:'Пополнить на '+rubles(amount)});
   });
   app.post('/api/payment/link',async(req,res)=>{
     const s=req.session,{offerId,accepted}=req.body||{};
@@ -249,14 +278,31 @@ export function registerLive(app,db) {
     if(!throttle(s.limits,'payment_link',5)) return res.status(429).json({message:'Слишком много запросов.'});
     s.offers.delete(offerId);
     const p=await stand.profile(s.token);
-    const d=diagnoseInternet(stand.normalizeProfile(p));
-    if(d.reason!==o.reason||Math.max(100,d.amount)!==o.amount||o.amount>stand.kopecks(p.payment_limit?.left_rub))
+    const d=o.reason==='manual_topup'?null:diagnoseInternet(stand.normalizeProfile(p));
+    if((d&&(d.reason!==o.reason||Math.max(100,d.amount)!==o.amount))||o.amount>stand.kopecks(p.payment_limit?.left_rub))
       return res.status(409).json({message:'Баланс изменился. Проверьте сумму заново.'});
     await audit(db,s,'payment_link','requested',{amount:o.amount});
     const result=await stand.paymentLink(s.token,o.amount);
     if(stand.kopecks(result.amount_rub)!==o.amount||typeof result.url!=='string') throw new Error('Invalid payment link');
     const url=link(result.url,s.token);
     await audit(db,s,'payment_link','issued',{amount:o.amount});
-    res.json({url,message:'Оплатите самостоятельно на странице стенда.'});
+    const paymentId=result.payment_id;
+    if(typeof paymentId!=='string'||!paymentId||paymentId.length>200||!/^[a-zA-Z0-9_-]+$/.test(paymentId)) throw new Error('Invalid payment id');
+    s.payments??=new Map();
+    prune(s.payments);
+    const receiptId=randomUUID();
+    s.payments.set(receiptId,{paymentId,expires:clock()+30*60*1000});
+    res.json({url,receiptId,message:'Оплатите самостоятельно на странице стенда.'});
+  });
+  app.post('/api/payment/status',async(req,res)=>{
+    const s=req.session;
+    if(!s.payments) return res.status(404).json({message:'Платёж не найден.'});
+    prune(s.payments);
+    const p=s.payments.get(req.body?.receiptId);
+    if(!p) return res.status(404).json({message:'Платёж не найден или срок проверки истёк.'});
+    const result=await stand.paymentStatus(s.token,p.paymentId);
+    if(!['paid','pending','expired'].includes(result.status)) throw new Error('Unknown payment status');
+    await audit(db,s,'payment_status',result.status);
+    res.json({status:result.status});
   });
 }

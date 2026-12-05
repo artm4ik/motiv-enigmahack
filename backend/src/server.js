@@ -38,7 +38,7 @@ app.get('/api/health', async (_req, res) => {
 });
 if (!demoMode) registerLive(app, db);
 else {
-app.get('/api/demo', (_req, res) => res.json({ accounts: demoAccounts }));
+app.get('/api/demo', (_req, res) => res.json({ accounts: demoAccounts, mode: 'demo' }));
 
 app.use('/api', (req, res, next) => {
   const account = demoAccounts.find(({ token }) => req.get('authorization') === `Bearer ${token}`);
@@ -76,6 +76,11 @@ app.post('/api/chat', async (req, res) => {
 app.post('/api/actions/start', async (req, res) => {
   const { status, ...payload } = await startChallenge(db, req.subscriberId, req.body ?? {});
   res.status(status ?? 201).json(payload);
+});
+app.post('/api/actions/cancel', async (req, res) => {
+  const id=req.body?.challengeId;
+  if(typeof id==='string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) await db.query('UPDATE service_challenges SET used_at=now() WHERE challenge_id=$1 AND subscriber_id=$2 AND used_at IS NULL',[id,req.subscriberId]);
+  res.json({ok:true});
 });
 app.post('/api/actions/confirm', async (req, res) => {
   const { status, ...payload } = await confirmChallenge(db, req.subscriberId, req.body ?? {});

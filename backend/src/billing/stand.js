@@ -31,6 +31,7 @@ export const profile = token => call('/profile', { token });
 export const checkService = (token, service_id, action) => call('/services/check', { token, data: { service_id, action } });
 export const confirmService = (token, query_id, verify_code) => call('/services/confirm', { token, data: { query_id, verify_code } });
 export const paymentLink = (token, amount) => call('/payment/link', { token, data: { amount: amount / 100 } });
+export const paymentStatus = (token, id) => call('/payment/' + encodeURIComponent(id), { token });
 export const handoff = (token, data) => call('/handoff', { token, data });
 export const searchKB = (token, query) => call('/kb/search?' + new URLSearchParams({ q: query, limit: '3' }), { token });
 
@@ -67,6 +68,7 @@ export function availableOffer(p, code, operation) {
   if (!allowedServices.has(code) || !['activate','deactivate'].includes(operation) || (operation === 'deactivate' && [1740,1249].includes(code))) return null;
   const s = p.available_services?.find(x => Number(x.id) === code);
   if (!s || (operation === 'activate' ? s.can_activate !== true : s.can_deactivate !== true)) return null;
+  if (typeof s.is_active === 'boolean' && s.is_active === (operation === 'activate')) return null;
   const price = kopecks(s.price_rub);
   if (price < 0 || typeof s.name !== 'string' || typeof s.conditions !== 'string') return null;
   return { code, operation, name: s.name, priceKopecks: price, terms: [s.conditions, s.period].filter(Boolean).join(' · ') };
