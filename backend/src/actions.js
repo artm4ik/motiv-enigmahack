@@ -33,18 +33,22 @@ export async function confirmChallenge(pool, id, { challengeId, smsCode } = {}) 
     // Serialize updates to the same subscriber and consume each challenge once.
     await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [id]);
     const { rows } = await db.query(
-      `SELECT operation, service_code FROM service_challenges
+      `SELECT operation, service_code, remaining_attempts FROM service_challenges
        WHERE challenge_id = $1 AND subscriber_id = $2 AND used_at IS NULL
          AND expires_at > now() AND remaining_attempts > 0 FOR UPDATE`,
       [challengeId, id],
     );
     const challenge = rows[0];
-    if (!challenge || smsCode !== DEMO_CODE) {
-      if (challenge) {
-        await db.query('UPDATE service_challenges SET remaining_attempts = remaining_attempts - 1 WHERE challenge_id = $1', [challengeId]);
-      }
+    if (!challenge) {
       await db.query('COMMIT');
-      return { status: 400, message: 'Код неверный или срок подтверждения истёк.' };
+      return { status: 400, code: 'challenge_closed', message: 'Подтверждение завершено или срок кода истёк. Запросите новый код.' };
+    }
+    if (smsCode !== DEMO_CODE) {
+      await db.query('UPDATE service_challenges SET remaining_attempts = remaining_attempts - 1 WHERE challenge_id = $1', [challengeId]);
+      await db.query('COMMIT');
+      return challenge.remaining_attempts === 1
+        ? { status: 400, code: 'challenge_closed', message: 'Попытки закончились. Запросите новый код.' }
+        : { status: 400, code: 'incorrect_code', message: 'Неверный код. Проверьте SMS и попробуйте ещё раз.' };
     }
     const { operation, service_code: code } = challenge;
     const billing = await getBilling(db, id);

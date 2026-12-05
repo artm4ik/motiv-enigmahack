@@ -13,7 +13,12 @@ export async function request(path, { token, data } = {}) {
     cache: 'no-store',
     body: data ? JSON.stringify(data) : undefined,
   });
-  const payload = await response.json();
-  if (!response.ok) { const error = new Error(payload.message ?? 'Не удалось выполнить запрос.'); error.status = response.status; throw error; }
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) {
+    const error = new Error(payload?.message ?? 'Сервис временно недоступен. Попробуйте ещё раз.');
+    error.code = payload?.code;
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
