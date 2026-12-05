@@ -75,12 +75,19 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   const b=(await invoke('POST','/api/session',null,{token:'stand-b'})).body.account.token;
   assert.notEqual(a,'stand-a');assert.notEqual(a,b);
   const previousLegacy=process.env.STAND_LEGACY_TOKEN_LINKS;
+  const previousOrigin=process.env.STAND_URL;
+  process.env.STAND_URL='https://hackathon.motivtelecom.ru';
   t.after(() => {
     if(previousLegacy===undefined) delete process.env.STAND_LEGACY_TOKEN_LINKS;
     else process.env.STAND_LEGACY_TOKEN_LINKS=previousLegacy;
+    if(previousOrigin===undefined) delete process.env.STAND_URL;
+    else process.env.STAND_URL=previousOrigin;
   });
   process.env.STAND_LEGACY_TOKEN_LINKS='false';
   assert.equal((await invoke('GET','/api/phone-link',a)).code,404);
+  process.env.STAND_LEGACY_TOKEN_LINKS='true';
+  assert.equal((await invoke('GET','/api/phone-link',a)).code,409);
+  process.env.STAND_LEGACY_TOKEN_LINKS='false';
   const cabinet=(await invoke('GET','/api/overview',a)).body;
   assert.equal(cabinet.balance,13355);
   assert.ok(!JSON.stringify(cabinet).includes('stand-a'));
@@ -102,6 +109,11 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   const started=await invoke('POST','/api/actions/start',a,{offerId:fresh,accepted:true});
   assert.equal(started.code,201);assert.equal(checks,1);
   assert.equal(started.body.virtualPhoneAvailable,false);
+  process.env.STAND_LEGACY_TOKEN_LINKS='true';
+  assert.equal((await invoke('GET','/api/phone-link',b)).code,409);
+  const phone=(await invoke('GET','/api/phone-link',a)).body.url;
+  assert.equal(new URL(phone).pathname,'/phone');
+  process.env.STAND_LEGACY_TOKEN_LINKS='false';
   const challengeId=started.body.challengeId;
   sessionFor('Bearer '+a).pending.get(challengeId).issued=Date.now()-4000;
   assert.equal((await invoke('POST','/api/actions/confirm',b,{challengeId,smsCode:'222222'})).code,400);

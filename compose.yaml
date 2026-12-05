@@ -1,6 +1,8 @@
 services:
   db:
-    image: postgres:17-alpine
+    image: ${COMPOSE_PROJECT_NAME:-motiv}-postgres:local
+    build:
+      context: ./backend/db
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-motiv}
       POSTGRES_USER: ${POSTGRES_USER:-motiv}
@@ -14,7 +16,8 @@ services:
       timeout: 3s
       retries: 20
   db-migrate:
-    image: postgres:17-alpine
+    image: ${COMPOSE_PROJECT_NAME:-motiv}-postgres:local
+    pull_policy: never
     command: ["sh", "/migrations/migrate.sh"]
     environment:
       DEMO_MODE: ${DEMO_MODE:-true}
