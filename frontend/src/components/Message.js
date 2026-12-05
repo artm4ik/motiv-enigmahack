@@ -1,30 +1,23 @@
 import { StyleSheet, Text, View } from 'react-native';
 import ActionButton from './ActionButton';
+import { ServiceOffer } from './Overview';
+import { color, ui } from '../theme';
 
-export default function Message({ entry, canAct, send, start, pay, openLink }) {
-  const { text, user, fields, topics, offer, extraOffer, payment, link } = entry;
+const headings = { diagnostic: 'Диагностика интернета', charges: 'Списания', account: 'Ваш номер', handoff: 'Передача оператору' };
+
+export default function Message({ entry, canAct, send, start }) {
+  const { text, user, fields, topics, offer, type } = entry;
   return (
-    <View style={[styles.bubble, user && styles.user]}>
-      <Text style={[styles.text, user && styles.userText]}>{text}</Text>
+    <View style={[styles.bubble, user && styles.user, type === 'welcome' && styles.welcome]}>
+      {headings[type] && <Text style={ui.heading}>{headings[type]}</Text>}
+      <Text style={[ui.body, user && styles.userText]}>{text}</Text>
       {fields?.map(([label, value]) => (
         <View key={label} style={styles.field}>
-          <Text style={styles.label}>{label}</Text>
-          <Text style={styles.value}>{value}</Text>
+          <Text style={ui.muted}>{label}</Text>
+          <Text style={ui.heading}>{value}</Text>
         </View>
       ))}
-      {[offer, extraOffer].filter(Boolean).map(offer => (
-        <View style={styles.details} key={offer.offerId || offer.code}>
-          <Text style={styles.value}>{offer.name} · {offer.price}</Text>
-          <Text style={styles.label}>{offer.terms}</Text>
-          <ActionButton
-            label={offer.operation === 'activate' ? 'Подключить и получить код' : 'Отключить и получить код'}
-            onPress={() => start(offer)}
-            disabled={!canAct}
-          />
-        </View>
-      ))}
-      {payment && <ActionButton label={payment.label} onPress={() => pay(payment)} disabled={!canAct} />}
-      {link && <ActionButton label={link.label} onPress={() => openLink(link)} disabled={!canAct} secondary />}
+      {offer && <ServiceOffer offer={offer} onAccept={start} disabled={!canAct} />}
       {topics?.map(topic => (
         <ActionButton key={topic} label={topic} onPress={() => send(topic)} disabled={!canAct} secondary />
       ))}
@@ -33,12 +26,9 @@ export default function Message({ entry, canAct, send, start, pay, openLink }) {
 }
 
 const styles = StyleSheet.create({
-  bubble: { alignSelf: 'flex-start', maxWidth: '94%', minWidth: '38%', gap: 8, padding: 13, borderRadius: 16, backgroundColor: '#FFFFFF' },
-  user: { alignSelf: 'flex-end', backgroundColor: '#71310D' },
-  text: { fontSize: 16, lineHeight: 23, color: '#251A14' },
-  userText: { color: '#FFFFFF' },
-  details: { gap: 8 },
-  field: { gap: 2, paddingVertical: 4 },
-  label: { fontSize: 14, color: '#635246' },
-  value: { fontSize: 16, fontWeight: '700', color: '#251A14' },
+  bubble: { alignSelf: 'flex-start', width: '100%', gap: 10, padding: 14, borderRadius: 20, backgroundColor: color.paper, borderWidth: 1, borderColor: color.line },
+  welcome: { borderLeftWidth: 3, borderLeftColor: color.orange },
+  user: { alignSelf: 'flex-end', width: 'auto', maxWidth: '90%', backgroundColor: color.dark, borderColor: color.dark },
+  userText: { color: color.ink },
+  field: { gap: 3, borderTopWidth: 1, borderColor: color.line, paddingTop: 9 },
 });
