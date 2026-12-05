@@ -6,28 +6,28 @@ import { color, ui } from '../theme';
 
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 2, minimumFractionDigits: 0 });
 const dates = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-const money = kopecks => rubles.format(kopecks / 100);
-const date = value => dates.format(new Date(value));
+const money = kopecks => Number.isSafeInteger(kopecks)?rubles.format(kopecks / 100):'Недоступно';
+const date = value => value&&Number.isFinite(Date.parse(value))?dates.format(new Date(value)):'Дата недоступна';
 
 export function ServiceOffer({ offer, onAccept, disabled }) {
   return (
     <View style={ui.card}>
       <View style={ui.between}>
         <Text style={[ui.heading, styles.grow]}>{offer.name}</Text>
-        <Text style={ui.heading}>{offer.price}</Text>
+        <Text style={ui.heading}>{offer.price ?? 'Цена недоступна'}</Text>
       </View>
       <Text style={ui.muted}>{offer.terms}</Text>
-      <ActionButton
+      {offer.actionable===false ? <Text style={ui.muted}>Самостоятельное изменение недоступно</Text> : <ActionButton
         label={offer.operation === 'activate' ? 'Подключить и получить SMS' : 'Отключить и получить SMS'}
         onPress={() => onAccept(offer)}
         disabled={disabled}
         secondary={offer.operation === 'deactivate'}
-      />
+      />}
     </View>
   );
 }
 
-export default function Overview({ page, data, go, ask, start }) {
+export default function Overview({ page, data, go, ask, start, disabled }) {
   if (page === 'home') {
     return (
       <>
@@ -53,7 +53,7 @@ export default function Overview({ page, data, go, ask, start }) {
             </FeedbackPressable>
             <FeedbackPressable accessibilityRole="button" onPress={() => go('services')} style={[ui.card, styles.tile]}>
               <Ionicons name="grid-outline" size={23} color={color.orange} accessible={false} />
-              <Text style={styles.metric}>{data.services.filter(service => service.active).length}</Text>
+              <Text style={styles.metric}>{data.activeServiceCount ?? data.services.filter(service => service.active).length}</Text>
               <Text style={ui.muted}>Активные услуги</Text>
             </FeedbackPressable>
           </View>
@@ -109,12 +109,13 @@ export default function Overview({ page, data, go, ask, start }) {
     return (
       <>
         <Text accessibilityRole="header" style={ui.title}>Услуги</Text>
+        {data?.catalogAvailable===false&&<Text style={ui.muted}>Каталог доступных услуг сейчас недоступен.</Text>}
         {data?.services.map(offer => (
           <View key={offer.code} style={styles.service}>
             <View style={[styles.badge, offer.active && styles.activeBadge]}>
               <Text style={offer.active ? styles.active : ui.muted}>{offer.active ? 'Подключена' : 'Доступна'}</Text>
             </View>
-            <ServiceOffer offer={offer} onAccept={start} />
+            <ServiceOffer offer={offer} onAccept={start} disabled={disabled} />
           </View>
         ))}
       </>
@@ -128,7 +129,7 @@ export default function Overview({ page, data, go, ask, start }) {
         <View style={[ui.card, ui.between]}>
           <View style={styles.grow}>
             <Text style={ui.muted}>Сумма последних списаний</Text>
-            <Text style={styles.metric}>{money(data.charges.reduce((total, charge) => total + charge.amount, 0))}</Text>
+            <Text style={styles.metric}>{money(Array.isArray(data.charges)?data.charges.reduce((total, charge) => total + charge.amount, 0):null)}</Text>
           </View>
           <Ionicons name="wallet-outline" size={30} color={color.orange} accessible={false} />
         </View>
@@ -136,9 +137,10 @@ export default function Overview({ page, data, go, ask, start }) {
       {data && (
         <View style={ui.card}>
           <Text style={ui.heading}>Последние операции</Text>
-          {data.charges.length === 0 && <Text style={ui.muted}>Списаний пока нет.</Text>}
-          {data.charges.map(charge => (
-            <View key={charge.date + charge.name} style={[ui.between, styles.operation]}>
+          {data.charges===null && <Text style={ui.muted}>Детализация сейчас недоступна.</Text>}
+          {data.charges?.length === 0 && <Text style={ui.muted}>Списаний пока нет.</Text>}
+          {data.charges?.map(charge => (
+            <View key={charge.id ?? charge.date + charge.name} style={[ui.between, styles.operation]}>
               <View style={styles.operationIcon}>
                 <Ionicons name={charge.serviceCode ? 'layers-outline' : 'receipt-outline'} size={18} color={color.orange} accessible={false} />
               </View>

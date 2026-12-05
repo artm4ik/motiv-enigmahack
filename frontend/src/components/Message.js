@@ -5,7 +5,7 @@ import { color, ui } from '../theme';
 
 const headings = { diagnostic: 'Диагностика интернета', charges: 'Списания', account: 'Ваш номер', handoff: 'Передача оператору' };
 
-export default function Message({ entry, canAct, send, start }) {
+export default function Message({ entry, canAct, send, start, pay, openLink, checkPayment }) {
   const { text, user, fields, topics, offer, type } = entry;
   return (
     <View style={[styles.bubble, user && styles.user, type === 'welcome' && styles.welcome]}>
@@ -18,6 +18,10 @@ export default function Message({ entry, canAct, send, start }) {
         </View>
       ))}
       {offer && <ServiceOffer offer={offer} onAccept={start} disabled={!canAct} />}
+      {entry.extraOffer && <ServiceOffer offer={entry.extraOffer} onAccept={start} disabled={!canAct} />}
+      {entry.payment && <ActionButton label={entry.payment.label} onPress={()=>pay(entry.payment)} disabled={!canAct} />}
+      {entry.link && <ActionButton label={entry.link.label} onPress={()=>openLink(entry.link.url)} disabled={!canAct} secondary />}
+      {entry.receiptId && <ActionButton label="Проверить статус платежа" onPress={()=>checkPayment(entry.receiptId)} disabled={!canAct} secondary />}
       {topics?.map(topic => (
         <ActionButton key={topic} label={topic} onPress={() => send(topic)} disabled={!canAct} secondary />
       ))}
