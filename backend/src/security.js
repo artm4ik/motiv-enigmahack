@@ -64,9 +64,12 @@ export function classifyInput(text) {
   const forms = [
     [/^отключ/iu, 'отключить'], [/^подключ/iu, 'подключить'], [/^роуминг/iu, 'роуминг'],
     [/^оплатил/iu, 'платеж'], [/^дошл/iu, 'поступил'],
+    [/^тариф/iu, 'тариф'], [/^модем/iu, 'модем'], [/блокир/iu, 'блокировка'],
+    [/^средств/iu, 'деньги'], [/^внес/iu, 'пополн'],
+    [/^приш/iu, 'пришел'], [/^(сериал|кино)/iu, 'фильм'], [/^куда$/iu, 'куда'],
   ];
   return (text.toLowerCase().match(/[а-яёa-z]+/gu) || [])
     .map(word => forms.find(([pattern]) => pattern.test(word))?.[1] ?? stems.find(stem => word.startsWith(stem)) ?? word)
-    .filter(word => (stems.includes(word) || vocabulary.has(word)) && word !== 'проверить')
+    .filter(word => (forms.some(([, canonical]) => canonical === word) || stems.includes(word) || vocabulary.has(word)) && word !== 'проверить')
     .join(' ').slice(0, 240);
 }
