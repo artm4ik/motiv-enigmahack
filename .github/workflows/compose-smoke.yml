@@ -1,0 +1,40 @@
+name: Compose smoke test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DEMO_MODE: 'true'
+      COMPOSE_PROJECT_NAME: motiv-ci
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --wait --wait-timeout 120
+      - name: Check frontend and backend via nginx
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8080/ > /dev/null
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/health | jq -e '.ok == true'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/demo |
+            jq -e '.mode == "demo" and (.accounts | length) == 8'
+      - name: Check ML through the internal network
+        run: |
+          docker compose exec -T backend node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const response = await fetch('http://ml:8000/classify', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: 'Проверить баланс' }),
+            signal: AbortSignal.timeout(5000),
+          });
+          assert.equal(response.status, 200);
+          assert.deepEqual(await response.json(), { intent: 'balance', source: 'rules' });
+          JS
+      - if: failure()
+        run: docker compose logs --no-color --tail 100
+      - if: always()
+        run: docker compose down --volumes
