@@ -17,8 +17,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Check WebView token handling
-        run: node --test frontend/test/webview-token.test.mjs
+      - name: Run frontend regression tests
+        run: node --test frontend/test/*.test.mjs
       - run: docker compose up --build --wait --wait-timeout 120
       - name: Run backend regression tests
         run: docker compose exec -T backend npm test
@@ -28,6 +28,10 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8080/api/health | jq -e '.ok == true'
           curl --fail --silent --show-error http://127.0.0.1:8080/api/demo |
             jq -e '.mode == "demo" and (.accounts | length) == 8'
+          curl --fail --silent --show-error --no-buffer http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-8' -H 'Content-Type: application/json' \
+            -H 'Accept: application/x-ndjson' --data '{"text":"Не работает интернет"}' |
+            jq -se 'length == 2 and .[0] == {"type":"progress","stage":"demo"} and .[1].result.reason == "normal"'
       - name: Check ML through the internal network
         run: |
           docker compose exec -T backend node --input-type=module <<'JS'

@@ -7,6 +7,7 @@ import { confirmChallenge, startChallenge } from './actions.js';
 import { registerLive } from './live.js';
 import { initSecurity } from './security.js';
 import { StandError } from './billing/stand.js';
+import { sendApiError, sendChat } from './chat-response.js';
 
 const demoMode = process.env.DEMO_MODE === 'true';
 if (!demoMode) initSecurity();
@@ -65,12 +66,15 @@ app.post('/api/chat', async (req, res) => {
   if (!text || text.length > 1000) {
     return res.status(400).json({ message: 'Введите сообщение до 1000 символов.' });
   }
-  const result = await answerChat(db, req.subscriberId, text);
-  await db.query(
-    'INSERT INTO chat_events (subscriber_id, intent, result_type) VALUES ($1, $2, $3)',
-    [req.subscriberId, result.intent, result.type],
-  );
-  return res.json(result);
+  return sendChat(req, res, async progress => {
+    progress('demo');
+    const result = await answerChat(db, req.subscriberId, text);
+    await db.query(
+      'INSERT INTO chat_events (subscriber_id, intent, result_type) VALUES ($1, $2, $3)',
+      [req.subscriberId, result.intent, result.type],
+    );
+    return result;
+  });
 });
 
 app.post('/api/actions/start', async (req, res) => {
@@ -88,15 +92,16 @@ app.post('/api/actions/confirm', async (req, res) => {
 });
 }
 app.use((_req, res) => res.status(404).json({ message: 'Маршрут не найден.' }));
-app.use((error, _req, res, _next) => {
+app.use((error, _req, res, next) => {
+  if (res.headersSent && !res.locals.chatStream) return next(error);
   if (error instanceof StandError && error.status < 500) {
     const message = Number(error.code) === 10213 ? 'Неверный код из SMS.' : error.status === 401 ? 'Сессия истекла. Войдите снова.' : 'Стенд отклонил запрос. Проверьте условия или обратитесь к оператору.';
-    return res.status(error.status === 401 ? 401 : 400).json({message});
+    return sendApiError(res, error.status === 401 ? 401 : 400, message);
   }
   const invalidBody = [400, 413].includes(error.status);
   if (!invalidBody) console.error(error.name, error.code);
-  return res.status(invalidBody ? error.status : 503)
-    .json({ message: invalidBody ? 'Проверьте данные запроса.' : 'Сервис временно недоступен.' });
+  return sendApiError(res, invalidBody ? error.status : 503,
+    invalidBody ? 'Проверьте данные запроса.' : 'Сервис временно недоступен.');
 });
 
 const port = Number(process.env.PORT ?? 3000);

@@ -3,6 +3,7 @@ import * as stand from './billing/stand.js';
 import { buildOverview, normalizeCharges } from './billing/overview.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { issueSession, sessionFor, revoke, throttle, loginAllowed, audit, classifyInput } from './security.js';
+import { sendChat } from './chat-response.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
 const topics = ['Не работает интернет','Проверить баланс','Почему списали деньги?'];
@@ -67,14 +68,20 @@ function choose(text) {
   if (/пакет.{0,10}3\s*гб|3\s*гб/iu.test(text)) return 1740;
   return null;
 }
-async function answer(db,s,text) {
+async function answer(db,s,text,progress) {
   // Conservatively reject phone-like requests rather than attempting to resolve another identity.
   if (/(?:\d[\s()+.-]*){10,}/.test(text)) return reply('restricted','Могу проверять только номер, с которого вы вошли.');
   if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) return reply('restricted','Могу помочь только с вашим тарифом, услугами и связью.');
+  progress('classifying');
   const intent = await classify(text, s.history.at(-1)?.intent);
   if (intent === 'off_topic') return reply(intent,'Я помогаю с услугами Мотива. Подсказать по тарифу, связи или списаниям?');
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
   if(intent === 'handoff' || intent === 'payment_missing') {
+    const direct = localRoute(text);
+    if (direct !== 'handoff' && direct !== 'payment_missing') {
+      return reply('unclear','Передать вопрос оператору?',{topics:operator});
+    }
+    progress('handoff');
     const checked = [...new Set(s.history.flatMap(x=>x.checked || []))].slice(-12);
     const summary = s.history.map(x=>[x.text,...(x.fields||[]).map(([k,v])=>k+': '+v)].join('\n')).join('\n').slice(-3000) || 'Диагностика ещё не проводилась.';
     const question = intent === 'payment_missing' ? 'Платёж не зачислен' : /возврат|верни|оспорить/iu.test(text) ? 'Спор о списании или запрос возврата' : /блокировк/iu.test(text) ? 'Блокировка номера' : /перенос номера/iu.test(text) ? 'Перенос номера' : /сменить тариф/iu.test(text) ? 'Смена тарифа' : 'Запрошен оператор';
@@ -85,12 +92,14 @@ async function answer(db,s,text) {
     return reply(intent,'Передал оператору результаты проверки. Повторять их не нужно.',{type:'handoff'});
   }
   if(intent === 'roaming' || intent === 'settings') {
+    progress('knowledge');
     const data = await stand.searchKB(s.token,intent==='roaming'?'роуминг':'настройки точки доступа APN режим модема');
     const hits = Array.isArray(data) ? data : data.results || data.hits || [];
     const article = hits.find(x=>typeof x.text==='string' && x.text.trim());
     return article ? reply(intent,article.text.slice(0,2000),{topics:operator,checked:['База знаний']})
       : reply(intent,'В базе знаний нет подтверждённого ответа. Могу передать вопрос оператору.',{topics:operator});
   }
+  progress('profile');
   const p = await stand.profile(s.token);
   const b = stand.normalizeProfile(p);
   if (['internet','slow_internet','no_connection'].includes(intent)) {
@@ -100,10 +109,14 @@ async function answer(db,s,text) {
     const result = {...d,type:'diagnostic',intent,checked:checkNames.slice(0,reasonOrder.indexOf(d.reason)+1),topics:operator};
     delete result.serviceCode; delete result.operation;
     if(d.reason === 'whitelist') result.link = {label:'Список доступных ресурсов',url:'https://whitelist.motivtelecom.ru/'};
-    if(d.reason === 'cooldown' && !process.env.CAPTCHA_URL) result.text += ' Ссылка проверки ещё не настроена. Обратитесь к оператору.';
-    if(d.reason === 'cooldown' && process.env.CAPTCHA_URL) {
-      const u=new URL(process.env.CAPTCHA_URL);
-      if(u.protocol==='https:' && !u.username && !u.password) result.link={label:'Пройти проверку',url:u.href};
+    if(d.reason === 'cooldown') {
+      const configured = process.env.CAPTCHA_URL;
+      const url = configured && URL.canParse(configured) ? new URL(configured) : null;
+      if(url?.protocol === 'https:' && !url.username && !url.password) {
+        result.link = {label:'Пройти проверку',url:url.href};
+      } else {
+        result.text += ' Ссылка проверки сейчас недоступна. Могу передать вопрос оператору.';
+      }
     }
     if(d.serviceCode) result.offer = offer(s,p,d.serviceCode===3003?1740:d.serviceCode,d.operation||'activate');
     if(d.reason === 'package_empty') {
@@ -112,12 +125,14 @@ async function answer(db,s,text) {
     }
     if(Number.isSafeInteger(d.amount) && d.amount > 0) {
       const amount=Math.max(100,d.amount);
-      result.amount=amount;
-      // Rewrite the displayed minimum if the stand's 1 RUB minimum changes it.
-      if(amount!==d.amount) result.text=result.text.replace(rubles(d.amount),rubles(amount));
       if(p.payment_limit && amount <= stand.kopecks(p.payment_limit.left_rub)) {
         prune(s.offers);
-        if(s.offers.size<30) { const paymentOfferId=randomUUID(); s.offers.set(paymentOfferId,{amount,reason:d.reason,expires:clock()+expiry}); result.payment={offerId:paymentOfferId,label:'Пополнить на '+rubles(amount)}; }
+        if(s.offers.size<30) {
+          const paymentOfferId=randomUUID();
+          s.offers.set(paymentOfferId,{amount,reason:d.reason,expires:clock()+expiry});
+          result.payment={offerId:paymentOfferId,label:'Пополнить на '+rubles(amount)};
+          if(amount!==d.amount) result.text += ' Минимальная сумма платежа — '+rubles(amount)+'.';
+        }
       }
     }
     return result;
@@ -192,16 +207,18 @@ export function registerLive(app,db) {
   app.post('/api/chat',async(req,res)=>{
     const s=req.session,text=typeof req.body?.text==='string'?req.body.text.trim():'';
     if(!text||text.length>1000) return res.status(400).json({message:'Введите сообщение до 1000 символов.'});
-    const start=performance.now();
-    await audit(db,s,'chat','requested');
-    let result;
-    try { result=await answer(db,s,text); }
-    catch(e) { await audit(db,s,'chat','failed',{standCode:e instanceof stand.StandError?e.code:null,durationMs:Math.round(performance.now()-start)}); throw e; }
-    // Keep only deterministic assistant output for the operator; never keep raw user text.
-    s.history.push({intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
-    if(s.history.length>8) s.history.shift();
-    await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
-    res.json(result);
+    return sendChat(req,res,async progress => {
+      const start=performance.now();
+      await audit(db,s,'chat','requested');
+      let result;
+      try { result=await answer(db,s,text,progress); }
+      catch(e) { await audit(db,s,'chat','failed',{standCode:e instanceof stand.StandError?e.code:null,durationMs:Math.round(performance.now()-start)}); throw e; }
+      // Keep only assistant output for the operator; never keep raw user text.
+      s.history.push({intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
+      if(s.history.length>8) s.history.shift();
+      await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
+      return result;
+    });
   });
   app.post('/api/actions/start',async(req,res)=>{
     const s=req.session,{offerId,accepted}=req.body||{};
