@@ -2,7 +2,9 @@ FROM node:24-alpine AS build
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
-COPY . .
+COPY app.json index.js ./
+COPY src ./src
+COPY assets ./assets
 RUN npm run build:web
 
 FROM nginx:alpine

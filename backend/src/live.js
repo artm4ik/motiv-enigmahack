@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as stand from './billing/stand.js';
 import { buildOverview, normalizeCharges } from './billing/overview.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
-import { issueSession, sessionFor, revoke, throttle, loginAllowed, audit, classifyInput } from './security.js';
+import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit, classifyInput } from './security.js';
 import { sendChat } from './chat-response.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
@@ -25,11 +25,17 @@ function offer(s,p,code,operation) {
 }
 const same = (a,b) => b && a.code === b.code && a.operation === b.operation &&
   a.priceKopecks === b.priceKopecks && a.name === b.name && a.terms === b.terms;
-function link(path,token) {
-  const base = new URL(process.env.STAND_URL || 'https://hackathon.motivtelecom.ru');
+const officialStandOrigin = 'https://hackathon.motivtelecom.ru';
+function legacyTokenLinksEnabled() {
+  return process.env.STAND_LEGACY_TOKEN_LINKS === 'true'
+    && (process.env.STAND_URL || officialStandOrigin).replace(/\/$/, '') === officialStandOrigin;
+}
+function link(path, expectedPath, token) {
+  const base = new URL(process.env.STAND_URL || officialStandOrigin);
   const u = new URL(path,base);
-  if(u.origin !== base.origin || u.protocol !== 'https:' || u.username || u.password || (u.pathname !== '/phone' && !u.pathname.startsWith('/pay/'))) throw new Error('Untrusted stand URL');
-  if(token) u.hash = 'token='+encodeURIComponent(token);
+  if(u.origin !== base.origin || u.protocol !== 'https:' || u.username || u.password
+    || u.pathname !== expectedPath || u.search || u.hash) throw new Error('Untrusted stand URL');
+  if(token && legacyTokenLinksEnabled()) u.hash = 'token='+encodeURIComponent(token);
   return u.href;
 }
 function localRoute(text) {
@@ -160,13 +166,14 @@ async function answer(db,s,text,progress) {
 export function registerLive(app,db) {
   app.get('/api/demo',(_req,res)=>res.json({accounts:[],mode:'stand'}));
   app.post('/api/login',async(req,res)=>{
-    if(!loginAllowed(req.ip)) return res.status(429).json({message:'Слишком много попыток. Попробуйте позже.'});
     const {username,password}=req.body||{};
-    if(typeof username!=='string'||!/^\d{10,11}$/.test(username)||typeof password!=='string'||!password||password.length>128)
+    const number=subscriberNumber(username);
+    if(!loginAllowed(req.ip,number)) return res.status(429).json({message:'Слишком много попыток. Попробуйте позже.'});
+    if(!number||typeof password!=='string'||!password||password.length>128)
       return res.status(400).json({message:'Введите номер и пароль.'});
     try {
       const result=await stand.login(username,password);
-      const token=issueSession(result.access_token,result.expires_in);
+      const token=issueSession(result.access_token,result.expires_in,number);
       const s=sessionFor('Bearer '+token);
       try { await audit(db,s,'login','completed'); } catch(e) { revoke('Bearer '+token); throw e; }
       return res.json({account:{id:'current',label:'Ваш номер',token}});
@@ -176,8 +183,8 @@ export function registerLive(app,db) {
     if(!loginAllowed(req.ip)) return res.status(429).json({message:'Слишком много попыток.'});
     const {token}=req.body||{};
     if(typeof token!=='string'||!token||token.length>12000) return res.status(400).json({message:'Нет токена WebView.'});
-    await stand.profile(token); // Never trust unverified JWT claims.
-    const id=issueSession(token);
+    const profile=await stand.profile(token); // Never trust unverified JWT claims.
+    const id=issueSession(token,undefined,profile.owner?.msisdn);
     const s=sessionFor('Bearer '+id);
     try { await audit(db,s,'webview_login','completed'); } catch(e) { revoke('Bearer '+id); throw e; }
     res.json({account:{id:'current',label:'Ваш номер',token:id}});
@@ -226,7 +233,7 @@ export function registerLive(app,db) {
     const o=s.offers.get(offerId);
     if(accepted!==true||!o||!o.code||s.pending.size||s.actionBusy)
       return res.status(409).json({code:'offer_closed',message:'Выберите актуальное предложение услуги.'});
-    if(!throttle(s.limits,'service_start',4)) return res.status(429).json({message:'Слишком много запросов SMS.'});
+    if(!accountActionAllowed(s,'service_start',4)) return res.status(429).json({message:'Слишком много запросов SMS.'});
     s.offers.delete(offerId); s.actionBusy=true;
     try {
       const p=await stand.profile(s.token);
@@ -237,12 +244,19 @@ export function registerLive(app,db) {
       const challengeId=randomUUID();
       s.pending.set(challengeId,{...o,queryId:result.query_id,expires:clock()+expiry,issued:clock(),attempts:3});
       await audit(db,s,'service_check','completed',{code:o.code,operation:o.operation});
-      res.status(201).json({challengeId,message:'Введите код из SMS, полученный на виртуальном телефоне.'});
+      const virtualPhoneAvailable = legacyTokenLinksEnabled();
+      res.status(201).json({challengeId,virtualPhoneAvailable,message:virtualPhoneAvailable
+        ? 'Введите код из SMS, полученный на виртуальном телефоне.'
+        : 'Введите код из SMS.'});
     } finally {s.actionBusy=false;}
   });
   app.get('/api/phone-link',async(req,res)=>{
-    await audit(db,req.session,'phone_link','issued');
-    res.json({url:link('/phone',req.session.token)});
+    const s=req.session;
+    if(!legacyTokenLinksEnabled()) return res.status(404).json({message:'Виртуальный телефон недоступен.'});
+    prune(s.pending);
+    if(s.actionBusy || !s.pending.size) return res.status(409).json({message:'Сначала запросите код SMS.'});
+    await audit(db,s,'phone_link','issued');
+    res.json({url:link('/phone','/phone',s.token)});
   });
   app.post('/api/actions/cancel',async(req,res)=>{
     const s=req.session;
@@ -258,6 +272,8 @@ export function registerLive(app,db) {
     if(!o||o.attempts<=0) return res.status(400).json({code:'challenge_closed',message:'Срок подтверждения истёк. Запросите новый SMS.'});
     if(s.actionBusy||typeof smsCode!=='string'||!/^\d{6}$/.test(smsCode)||clock()-o.issued<2000)
       return res.status(400).json({code:'retry_later',message:'Проверьте код и повторите через несколько секунд.'});
+    if(!accountActionAllowed(s,'service_confirm',12))
+      return res.status(429).json({code:'retry_later',message:'Слишком много подтверждений. Попробуйте позже.'});
     s.pending.delete(challengeId); s.actionBusy=true; // Consume before any network call, including ambiguous timeouts.
     try {
       const p=await stand.profile(s.token);
@@ -282,7 +298,7 @@ export function registerLive(app,db) {
   app.post('/api/payment/quote',async(req,res)=>{
     const s=req.session,amount=req.body?.amount;
     if(!Number.isSafeInteger(amount)||amount<100||amount>1500000) return res.status(400).json({message:'Введите сумму от 1 ₽ в копейках.'});
-    if(!throttle(s.limits,'payment_quote',10)) return res.status(429).json({message:'Слишком много запросов.'});
+    if(!accountActionAllowed(s,'payment_quote',10)) return res.status(429).json({message:'Слишком много запросов.'});
     const p=await stand.profile(s.token);
     if(amount>stand.kopecks(p.payment_limit?.left_rub)) return res.status(400).json({message:'Сумма превышает доступный лимит.'});
     prune(s.offers);
@@ -298,7 +314,7 @@ export function registerLive(app,db) {
     const o=s.offers.get(offerId);
     if(accepted!==true||!o||!Number.isSafeInteger(o.amount)||o.amount<100)
       return res.status(400).json({message:'Выберите актуальную сумму пополнения.'});
-    if(!throttle(s.limits,'payment_link',5)) return res.status(429).json({message:'Слишком много запросов.'});
+    if(!accountActionAllowed(s,'payment_link',5)) return res.status(429).json({message:'Слишком много запросов.'});
     s.offers.delete(offerId);
     const p=await stand.profile(s.token);
     const d=o.reason==='manual_topup'?null:diagnoseInternet(stand.normalizeProfile(p));
@@ -307,10 +323,10 @@ export function registerLive(app,db) {
     await audit(db,s,'payment_link','requested',{amount:o.amount});
     const result=await stand.paymentLink(s.token,o.amount);
     if(stand.kopecks(result.amount_rub)!==o.amount||typeof result.url!=='string') throw new Error('Invalid payment link');
-    const url=link(result.url,s.token);
-    await audit(db,s,'payment_link','issued',{amount:o.amount});
     const paymentId=result.payment_id;
     if(typeof paymentId!=='string'||!paymentId||paymentId.length>200||!/^[a-zA-Z0-9_-]+$/.test(paymentId)) throw new Error('Invalid payment id');
+    const url=link(result.url,'/pay/'+paymentId,s.token);
+    await audit(db,s,'payment_link','issued',{amount:o.amount});
     s.payments??=new Map();
     prune(s.payments);
     const receiptId=randomUUID();

@@ -14,9 +14,19 @@ if (!demoMode) initSecurity();
 
 const app = express();
 const db = new pg.Pool({ connectionTimeoutMillis: 4000 });
-const migration = await readFile(new URL('../db/001_initial.sql', import.meta.url), 'utf8');
-await db.query(migration);
-if (!demoMode) await db.query(await readFile(new URL('../db/002_secure_audit.sql', import.meta.url), 'utf8'));
+if (process.env.DB_REQUIRE_RESTRICTED_ROLE === 'true') {
+  const { rows: [role] } = await db.query(`
+    SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls,
+           has_schema_privilege(current_user, 'public', 'CREATE') AS can_create
+      FROM pg_roles WHERE rolname = current_user
+  `);
+  if (!role || Object.values(role).some(Boolean)) throw new Error('Backend requires a restricted database role');
+}
+if (process.env.DB_RUN_MIGRATIONS !== 'false') {
+  const migration = await readFile(new URL('../db/001_initial.sql', import.meta.url), 'utf8');
+  await db.query(migration);
+  if (!demoMode) await db.query(await readFile(new URL('../db/002_secure_audit.sql', import.meta.url), 'utf8'));
+}
 
 app.disable('x-powered-by');
 app.use('/api', (req, res, next) => {

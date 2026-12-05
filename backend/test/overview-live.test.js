@@ -74,6 +74,13 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   const a=(await invoke('POST','/api/session',null,{token:'stand-a'})).body.account.token;
   const b=(await invoke('POST','/api/session',null,{token:'stand-b'})).body.account.token;
   assert.notEqual(a,'stand-a');assert.notEqual(a,b);
+  const previousLegacy=process.env.STAND_LEGACY_TOKEN_LINKS;
+  t.after(() => {
+    if(previousLegacy===undefined) delete process.env.STAND_LEGACY_TOKEN_LINKS;
+    else process.env.STAND_LEGACY_TOKEN_LINKS=previousLegacy;
+  });
+  process.env.STAND_LEGACY_TOKEN_LINKS='false';
+  assert.equal((await invoke('GET','/api/phone-link',a)).code,404);
   const cabinet=(await invoke('GET','/api/overview',a)).body;
   assert.equal(cabinet.balance,13355);
   assert.ok(!JSON.stringify(cabinet).includes('stand-a'));
@@ -94,6 +101,7 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   const fresh=(await invoke('GET','/api/overview',a)).body.services.find(x=>x.code===1740).offerId;
   const started=await invoke('POST','/api/actions/start',a,{offerId:fresh,accepted:true});
   assert.equal(started.code,201);assert.equal(checks,1);
+  assert.equal(started.body.virtualPhoneAvailable,false);
   const challengeId=started.body.challengeId;
   sessionFor('Bearer '+a).pending.get(challengeId).issued=Date.now()-4000;
   assert.equal((await invoke('POST','/api/actions/confirm',b,{challengeId,smsCode:'222222'})).code,400);
@@ -108,6 +116,7 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   assert.equal(payments,0);
   const link=(await invoke('POST','/api/payment/link',a,{offerId:quote.offerId,accepted:true})).body;
   assert.equal(payments,1);assert.ok(link.url.includes('/pay/test-payment'));
+  assert.equal(new URL(link.url).hash,'');
   assert.equal((await invoke('POST','/api/payment/status',b,{receiptId:link.receiptId})).code,404);
   assert.equal((await invoke('POST','/api/payment/status',a,{receiptId:link.receiptId})).body.status,'paid');
   assert.equal((await invoke('POST','/api/payment/link',a,{offerId:quote.offerId,accepted:true})).code,400);

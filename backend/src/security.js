@@ -1,6 +1,7 @@
 import { createCipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto';
 const sessions = new Map();
 const attempts = new Map();
+const accountLimits = new Map();
 const ttl = 60 * 60 * 1000;
 const maxSessions = 1000;
 let key;
@@ -8,13 +9,19 @@ export function initSecurity() {
   key = Buffer.from(process.env.DATA_KEY || '', 'base64');
   if (key.length !== 32) throw new Error('DATA_KEY must be 32 random bytes, base64 encoded');
 }
-export function issueSession(token, expiresIn = 3600) {
+const fingerprint = (kind, value) => createHmac('sha256',key).update(kind+':'+value).digest('hex');
+export function subscriberNumber(value) {
+  return typeof value === 'string' && /^(?:[78])?\d{10}$/.test(value) ? value.slice(-10) : null;
+}
+export function issueSession(token, expiresIn = 3600, number = null) {
   const now = Date.now();
   for (const [id,s] of sessions) if (s.expires <= now) sessions.delete(id);
   if (sessions.size >= maxSessions) throw new Error('Session limit');
   if (typeof token !== 'string' || !token || token.length > 12000) throw new Error('Invalid stand token');
   const id = randomBytes(32).toString('base64url');
-  const session = { id: randomUUID(), token, expires: now + Math.min(ttl, Number(expiresIn) * 1000),
+  const subscriber = subscriberNumber(number);
+  const quotaKey = subscriber ? fingerprint('subscriber', subscriber) : fingerprint('token', token);
+  const session = { id: randomUUID(), token, quotaKey, expires: now + Math.min(ttl, Number(expiresIn) * 1000),
     offers: new Map(), pending: new Map(), history: [], limits: new Map() };
   if (!Number.isFinite(session.expires) || session.expires <= now) throw new Error('Invalid token lifetime');
   sessions.set(id,session);
@@ -35,7 +42,13 @@ export function throttle(map, name, limit, windowMs = 60000) {
   if (entry.count >= limit) return false;
   entry.count++; map.set(name,entry); return true;
 }
-export function loginAllowed(ip) { return throttle(attempts, ip, 10); }
+export function loginAllowed(ip, number = null) {
+  return throttle(attempts, 'ip:'+ip, 120)
+    && (!number || throttle(attempts, fingerprint('login', number), 10));
+}
+export function accountActionAllowed(session, action, limit) {
+  return throttle(accountLimits, session.quotaKey+':'+action, limit);
+}
 export function seal(value) {
   const iv = randomBytes(12);
   const c = createCipheriv('aes-256-gcm', key, iv);

@@ -1,11 +1,13 @@
 import json
 import os
+from threading import BoundedSemaphore
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .classifier import classify
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 8
     def reply(self, status, payload):
         data = json.dumps(payload, ensure_ascii=False).encode()
         self.send_response(status)
@@ -38,7 +40,29 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, classify(text, payload.get("previous_intent")))
 
 
+class ClassificationServer(ThreadingHTTPServer):
+    def __init__(self, address, handler):
+        self.slots = BoundedSemaphore(32)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
 if __name__ == "__main__":
     port = int(os.getenv("ML_PORT", "8000"))
-    with ThreadingHTTPServer((os.getenv("BIND_HOST", "0.0.0.0"), port), Handler) as server:
+    with ClassificationServer((os.getenv("BIND_HOST", "0.0.0.0"), port), Handler) as server:
         server.serve_forever()

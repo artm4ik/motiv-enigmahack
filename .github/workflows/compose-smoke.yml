@@ -26,9 +26,35 @@ jobs:
       - run: docker compose up --build --wait --wait-timeout 120
       - name: Run backend regression tests
         run: docker compose exec -T backend npm test
+      - name: Check database least privilege
+        run: |
+          docker compose exec -T backend node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import pg from 'pg';
+          const client = new pg.Client();
+          await client.connect();
+          try {
+            const {rows: [grants]} = await client.query(`
+              SELECT current_user AS role,
+                     has_schema_privilege('public', 'CREATE') AS ddl,
+                     has_table_privilege('secure_audit', 'INSERT') AS can_append,
+                     has_table_privilege('secure_audit', 'DELETE') AS can_delete,
+                     has_table_privilege('secure_audit', 'TRUNCATE') AS can_truncate
+            `);
+            assert.deepEqual(grants, {role: 'motiv_app', ddl: false, can_append: true, can_delete: false, can_truncate: false});
+            await client.query('BEGIN');
+            await client.query('INSERT INTO secure_audit (subject, event, result, payload) VALUES ($1,$2,$3,$4)',
+              ['ci', 'audit_check', 'ok', 'fixture']);
+            await client.query('ROLLBACK');
+          } finally {
+            await client.end();
+          }
+          JS
       - name: Check frontend and backend via nginx
         run: |
           curl --fail --silent --show-error --retry 5 --retry-connrefused http://127.0.0.1:8080/ > /dev/null
+          curl --fail --silent --show-error -D - -o /dev/null http://127.0.0.1:8080/ |
+            grep -i "^Content-Security-Policy: .*script-src 'self'"
           curl --fail --silent --show-error http://127.0.0.1:8080/api/health | jq -e '.ok == true'
           curl --fail --silent --show-error http://127.0.0.1:8080/api/demo |
             jq -e '.mode == "demo" and (.accounts | length) == 8'
