@@ -9,14 +9,19 @@
     "build:web": "expo export --platform web"
   },
   "dependencies": {
-    "@expo/metro-runtime": "~56.0.0",
+    "@expo/metro-runtime": "~57.0.19",
     "@expo/vector-icons": "^15.1.1",
-    "expo": "~56.0.24",
-    "expo-font": "~56.0.7",
+    "expo": "~57.0.34",
+    "expo-font": "~57.0.4",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-native": "0.85.3",
+    "react-native": "0.86.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-web": "~0.21.0"
+  },
+  "overrides": {
+    "@expo/fingerprint": {
+      "minimatch": "11.0.10"
+    }
   }
 }
