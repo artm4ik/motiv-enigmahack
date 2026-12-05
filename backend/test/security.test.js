@@ -75,3 +75,46 @@ test('off-topic messages do not contact billing or the operator', async t => {
   assert.equal(result.body.topics, undefined);
   assert.equal(fetch.mock.callCount(), 1);
 });
+
+test('a model-only handoff suggestion cannot open a ticket', async t => {
+  const { a, invoke } = fixture();
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(new URL(url).pathname, '/classify');
+    return Response.json({ intent: 'handoff' });
+  });
+  const result = await invoke('/api/chat', a, { text: 'Подскажите про деньги' });
+  assert.deepEqual(result.body.topics, ['Позови оператора']);
+  assert.equal(fetch.mock.callCount(), 1);
+});
+
+test('cooldown diagnostics tolerate an invalid CAPTCHA URL and never attach a token', async t => {
+  const { a, invoke } = fixture();
+  const previous = process.env.CAPTCHA_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.CAPTCHA_URL;
+    else process.env.CAPTCHA_URL = previous;
+  });
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (new URL(url).pathname === '/classify') return Response.json({ intent: 'internet' });
+    return Response.json({
+      regional_restriction: false,
+      billing: {
+        balance: [{ sum: '350.00' }],
+        tariff: { tariffPlan: { name: 'Тестовый тариф', nextChargeDate: '15.01.2027' } },
+        resourcePack: [{ unit_name: 'Гб', volume: 12 }],
+        services: { service: [{ id: 1244 }, { id: 2207 }] },
+      },
+      roaming: { tariff: { constructor: { abon: '500.00' } } },
+    });
+  });
+  for (const unsafe of ['не URL', 'http://example.test/check', 'https://name:password@example.test/check']) {
+    process.env.CAPTCHA_URL = unsafe;
+    const response = await invoke('/api/chat', a, { text: 'Не работает интернет' });
+    assert.equal(response.body.reason, 'cooldown');
+    assert.equal(response.body.link, undefined);
+    assert.deepEqual(response.body.topics, ['Позови оператора']);
+  }
+  process.env.CAPTCHA_URL = 'https://example.test/check';
+  const response = await invoke('/api/chat', a, { text: 'Не работает интернет' });
+  assert.equal(response.body.link.url, 'https://example.test/check');
+});

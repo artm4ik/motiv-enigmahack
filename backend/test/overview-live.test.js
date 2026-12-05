@@ -79,6 +79,12 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   assert.ok(!JSON.stringify(cabinet).includes('stand-a'));
   const id=cabinet.services.find(x=>x.code===1740).offerId;
   assert.equal((await invoke('GET','/api/overview',a)).body.services.find(x=>x.code===1740).offerId,id);
+  p.billing.balance = [{sum:'350.00'}];
+  const smallTopup = (await invoke('POST','/api/chat',a,{text:'Не работает интернет'})).body;
+  assert.equal(smallTopup.amount, 1);
+  assert.match(smallTopup.text,/0,01/);
+  assert.match(smallTopup.text,/Минимальная сумма платежа — 1,00/);
+  assert.equal(sessionFor('Bearer '+a).offers.get(smallTopup.payment.offerId).amount, 100);
   assert.equal((await invoke('POST','/api/actions/start',b,{offerId:id,accepted:true})).code,409);
   assert.equal((await invoke('POST','/api/actions/start',a,{offerId:id,accepted:false})).code,409);
   assert.equal(checks,0);

@@ -21,6 +21,13 @@ const welcome = {
   text: 'Здравствуйте! Я помогу проверить интернет, разобраться в списаниях или управлять услугами.',
   topics: ['Не работает интернет', 'Проверить баланс', 'Почему списали деньги?'],
 };
+const chatStages = new Map([
+  ['classifying', 'Определяю тему обращения…'],
+  ['profile', 'Запрашиваю данные у Мотива…'],
+  ['knowledge', 'Ищу ответ в базе знаний…'],
+  ['handoff', 'Передаю результаты оператору…'],
+  ['demo', 'Проверяю демонстрационные данные…'],
+]);
 
 export default function App() {
   return (
@@ -211,7 +218,14 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
       setText('');
       setRetryText(mode==='stand'?'':body);
       if (!retry) append([{ text: body, user: true }]);
-      const answer = await request('/chat', { token: account.token, data: { text: body } });
+      const answer = await request('/chat', {
+        token: account.token,
+        data: { text: body },
+        onProgress: stage => {
+          const label = chatStages.get(stage);
+          if (label) setStatus(label);
+        },
+      });
       append([answer]);
       setRetryText('');
     });
