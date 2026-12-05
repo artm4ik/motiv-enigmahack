@@ -8,13 +8,15 @@ permissions:
 jobs:
   demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       DEMO_MODE: 'true'
       COMPOSE_PROJECT_NAME: motiv-ci
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '24'
       - name: Run frontend regression tests
@@ -75,6 +77,23 @@ jobs:
           assert.equal(response.status, 200);
           assert.deepEqual(await response.json(), { intent: 'balance', source: 'rules' });
           JS
+      - name: Scan OS packages in the running images
+        run: |
+          scan_dir=$(mktemp -d)
+          archive=trivy_0.77.0_Linux-64bit.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/$archive" \
+            -o "$scan_dir/$archive"
+          printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 \
+            "$scan_dir/$archive" | sha256sum --check
+          tar -xzf "$scan_dir/$archive" -C "$scan_dir" trivy
+          for service in db ml backend frontend; do
+            image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")
+            echo "::group::Image scan — $service"
+            "$scan_dir/trivy" image --image-src docker --scanners vuln --pkg-types os \
+              --severity HIGH,CRITICAL --no-progress --timeout 5m "$image"
+            echo "::endgroup::"
+          done
       - if: failure()
         run: docker compose logs --no-color --tail 100
       - if: always()
