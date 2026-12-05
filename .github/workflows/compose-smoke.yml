@@ -65,6 +65,14 @@ jobs:
             -H 'Authorization: Bearer demo-8' -H 'Content-Type: application/json' \
             -H 'Accept: application/x-ndjson' --data '{"text":"Не работает интернет"}' |
             jq -se 'length == 2 and .[0] == {"type":"progress","stage":"demo"} and .[1].result.reason == "normal"'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-5' -H 'Content-Type: application/json' \
+            --data '{"text":"Превет, а какая завтра погода и почиму списали деньги?"}' |
+            jq -e '.intent == "charges" and (.fields | length) > 0'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-5' -H 'Content-Type: application/json' \
+            --data '{"text":"Не работает интернет"}' |
+            jq -e '.reason == "negative_balance" and .amount == 4635'
       - name: Check ML through the internal network
         run: |
           docker compose exec -T backend node --input-type=module <<'JS'
