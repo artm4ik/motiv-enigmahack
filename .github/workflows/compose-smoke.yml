@@ -39,11 +39,12 @@ jobs:
             const {rows: [grants]} = await client.query(`
               SELECT current_user AS role,
                      has_schema_privilege('public', 'CREATE') AS ddl,
-                     has_table_privilege('secure_audit', 'INSERT') AS can_append,
+                     has_column_privilege('secure_audit', 'payload', 'INSERT') AS can_append,
+                     has_column_privilege('secure_audit', 'created_at', 'INSERT') AS can_backdate,
                      has_table_privilege('secure_audit', 'DELETE') AS can_delete,
                      has_table_privilege('secure_audit', 'TRUNCATE') AS can_truncate
             `);
-            assert.deepEqual(grants, {role: 'motiv_app', ddl: false, can_append: true, can_delete: false, can_truncate: false});
+            assert.deepEqual(grants, {role: 'motiv_app', ddl: false, can_append: true, can_backdate: false, can_delete: false, can_truncate: false});
             await client.query('BEGIN');
             await client.query('INSERT INTO secure_audit (subject, event, result, payload) VALUES ($1,$2,$3,$4)',
               ['ci', 'audit_check', 'ok', 'fixture']);
@@ -87,13 +88,15 @@ jobs:
           printf '%s  %s\n' c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6 \
             "$scan_dir/$archive" | sha256sum --check
           tar -xzf "$scan_dir/$archive" -C "$scan_dir" trivy
+          scan_failed=0
           for service in db ml backend frontend; do
             image=$(docker inspect --format '{{.Image}}' "$(docker compose ps -q "$service")")
             echo "::group::Image scan — $service"
             "$scan_dir/trivy" image --image-src docker --scanners vuln --pkg-types os \
-              --severity HIGH,CRITICAL --no-progress --timeout 5m "$image"
+              --severity HIGH,CRITICAL --exit-code 1 --no-progress --timeout 5m "$image" || scan_failed=1
             echo "::endgroup::"
           done
+          exit "$scan_failed"
       - if: failure()
         run: docker compose logs --no-color --tail 100
       - if: always()

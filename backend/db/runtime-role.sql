@@ -23,5 +23,8 @@ $$;
 
 GRANT USAGE ON SCHEMA public TO motiv_app;
 REVOKE ALL ON chat_events, demo_services, service_challenges, secure_audit FROM motiv_app;
-GRANT INSERT ON chat_events, secure_audit TO motiv_app;
-GRANT SELECT, INSERT, UPDATE ON demo_services, service_challenges TO motiv_app;
+GRANT INSERT ON chat_events TO motiv_app;
+GRANT INSERT (subject, event, result, payload) ON secure_audit TO motiv_app;
+GRANT SELECT, INSERT ON demo_services, service_challenges TO motiv_app;
+GRANT UPDATE (services) ON demo_services TO motiv_app;
+GRANT UPDATE (used_at, remaining_attempts) ON service_challenges TO motiv_app;
