@@ -1,8 +1,8 @@
 import { StyleSheet, Text, View } from 'react-native';
 import ActionButton from './ActionButton';
 
-export default function Message({ entry, canAct, send, start }) {
-  const { text, user, fields, topics, offer } = entry;
+export default function Message({ entry, canAct, send, start, pay, openLink }) {
+  const { text, user, fields, topics, offer, extraOffer, payment, link } = entry;
   return (
     <View style={[styles.bubble, user && styles.user]}>
       <Text style={[styles.text, user && styles.userText]}>{text}</Text>
@@ -12,8 +12,8 @@ export default function Message({ entry, canAct, send, start }) {
           <Text style={styles.value}>{value}</Text>
         </View>
       ))}
-      {offer && (
-        <View style={styles.details}>
+      {[offer, extraOffer].filter(Boolean).map(offer => (
+        <View style={styles.details} key={offer.offerId || offer.code}>
           <Text style={styles.value}>{offer.name} · {offer.price}</Text>
           <Text style={styles.label}>{offer.terms}</Text>
           <ActionButton
@@ -22,7 +22,9 @@ export default function Message({ entry, canAct, send, start }) {
             disabled={!canAct}
           />
         </View>
-      )}
+      ))}
+      {payment && <ActionButton label={payment.label} onPress={() => pay(payment)} disabled={!canAct} />}
+      {link && <ActionButton label={link.label} onPress={() => openLink(link)} disabled={!canAct} secondary />}
       {topics?.map(topic => (
         <ActionButton key={topic} label={topic} onPress={() => send(topic)} disabled={!canAct} secondary />
       ))}

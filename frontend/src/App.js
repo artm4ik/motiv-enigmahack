@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { request } from './api';
 import ActionButton from './components/ActionButton';
@@ -10,6 +10,9 @@ const welcome = { text: 'Чем могу помочь?', topics: ['Не рабо
 
 export default function App() {
   const [accounts, setAccounts] = useState([]);
+  const [mode, setMode] = useState(null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [account, setAccount] = useState(null);
   const [messages, setMessages] = useState([welcome]);
   const [text, setText] = useState('');
@@ -24,15 +27,54 @@ export default function App() {
     setError('');
     setStatus('Загружаю тестовых абонентов…');
     request('/demo')
-      .then(({ accounts: records }) => {
+      .then(async ({ accounts: records, mode: serverMode }) => {
         setAccounts(records);
+        setMode(serverMode || 'demo');
         setAccount(records[0] ?? null);
+        if (serverMode === 'stand' && Platform.OS === 'web' && typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          const token = url.searchParams.get('token');
+          if (token) {
+            url.searchParams.delete('token');
+            window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+            const { account: record } = await request('/session', { data: { token } });
+            await enterAccount(record);
+          }
+        }
       })
       .catch(cause => setError(cause.message))
       .finally(() => setStatus(''));
   }
 
   useEffect(loadAccounts, []);
+
+  async function enterAccount(record) {
+    setAccount(record);
+    setPassword('');
+    setUsername('');
+    setMessages([welcome]);
+    const profile = await request('/profile', { token: record.token });
+    setMessages([{ text: 'Ваш баланс', fields: [['Баланс', profile.balance], ['Тариф', profile.tariff],
+      ['Следующее списание', profile.nextCharge]] }, welcome]);
+  }
+
+  async function signIn() {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setStatus('Вхожу в приложение…'); setError('');
+    try {
+      const { account: record } = await request('/login', { data: { username, password } });
+      await enterAccount(record);
+    } catch (cause) { setError(cause.message); }
+    finally { setPassword(''); setStatus(''); inFlight.current = false; }
+  }
+
+  function signOut() {
+    run('Завершаю сеанс…', async token => {
+      await request('/logout', { token, data: {} });
+      setAccount(null); setMessages([welcome]); setChallenge(null); setSmsCode(''); setText('');
+    });
+  }
 
   function selectAccount(selected) {
     setAccount(selected);
@@ -72,10 +114,40 @@ export default function App() {
   function start(offer) {
     run('Запрашиваю код…', async token => {
       const { challengeId, message } = await request('/actions/start', {
-        token, data: { code: offer.code, operation: offer.operation, accepted: true },
+        token, data: { code: offer.code, operation: offer.operation, offerId: offer.offerId, accepted: true },
       });
       setChallenge({ challengeId, message });
       setSmsCode('');
+    });
+  }
+
+  function openLink(link) {
+    run('Открываю ссылку…', async () => {
+      if (!link || typeof link.url !== 'string' || !link.url.startsWith('https://')) throw new Error('Ссылка недоступна.');
+      await Linking.openURL(link.url);
+    });
+  }
+
+  function pay(payment) {
+    run('Создаю ссылку на оплату…', async token => {
+      const result = await request('/payment/link', { token, data: { offerId: payment.offerId, accepted: true } });
+      setMessages(previous => [...previous, { text: result.message, link: { label: 'Перейти к оплате', url: result.url } }]);
+    });
+  }
+
+  function phone() {
+    run('Открываю виртуальный телефон…', async token => {
+      const { url } = await request('/phone-link', { token });
+      if (!url.startsWith('https://')) throw new Error('Ссылка недоступна.');
+      await Linking.openURL(url);
+    });
+  }
+
+  function cancel() {
+    if (mode !== 'stand') { setChallenge(null); setSmsCode(''); setError(''); return; }
+    run('Отменяю запрос…', async token => {
+      await request('/actions/cancel', { token, data: { challengeId: challenge.challengeId } });
+      setChallenge(null); setSmsCode('');
     });
   }
 
@@ -96,7 +168,8 @@ export default function App() {
       <View style={styles.screen}>
         <View style={styles.header}>
           <Text accessibilityRole="header" style={styles.title}>Поддержка Мотива</Text>
-          <Text style={styles.subtitle}>Тестовый абонент</Text>
+          <Text style={styles.subtitle}>{mode === 'stand' ? (account ? 'Ваш номер' : 'Вход в приложение') : 'Тестовый абонент'}</Text>
+          {mode === 'stand' && account ? <ActionButton label="Выйти" onPress={signOut} disabled={Boolean(status)} secondary /> : null}
           <View style={styles.accounts}>
             {accounts.map(record => (
               <ActionButton key={record.id} label={record.id} selected={record.id === account?.id} secondary
@@ -107,21 +180,30 @@ export default function App() {
         <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.messages}
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
           {messages.map((entry, index) => (
-            <Message key={index} entry={entry} canAct={!disabled && !challenge} send={send} start={start} />
+            <Message key={index} entry={entry} canAct={!disabled && !challenge} send={send} start={start} pay={pay} openLink={openLink} />
           ))}
           {status ? <View style={styles.progress}><ActivityIndicator color="#893407" /><Text accessibilityLiveRegion="polite">{status}</Text></View> : null}
           {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-          {!account && !status ? <ActionButton label="Подключиться снова" onPress={loadAccounts} secondary /> : null}
+          {!account && !status && mode !== 'stand' ? <ActionButton label="Подключиться снова" onPress={loadAccounts} secondary /> : null}
         </ScrollView>
         <View style={styles.composer}>
-          {challenge ? (
+          {mode === 'stand' && !account ? (
+            <>
+              <TextInput accessibilityLabel="Номер абонента" keyboardType="number-pad" maxLength={11}
+                value={username} onChangeText={value => setUsername(value.replace(/[^0-9]/g, ''))} placeholder="Номер абонента" style={styles.input} />
+              <TextInput accessibilityLabel="Пароль" secureTextEntry value={password}
+                onChangeText={setPassword} placeholder="Пароль" style={styles.input} />
+              <ActionButton label="Войти" onPress={signIn} disabled={Boolean(status) || username.length < 10 || !password} />
+            </>
+          ) : challenge ? (
             <>
               <Text>{challenge.message}</Text>
+              {mode === 'stand' ? <ActionButton label="Открыть SMS" onPress={phone} disabled={disabled} secondary /> : null}
               <TextInput accessibilityLabel="Код из SMS" keyboardType="number-pad" maxLength={6} value={smsCode}
                 onChangeText={value => setSmsCode(value.replace(/[^0-9]/g, ''))} placeholder="Код из SMS" style={styles.input} />
               <View style={styles.actions}>
                 <ActionButton label="Подтвердить" onPress={confirm} disabled={disabled || smsCode.length !== 6} />
-                <ActionButton label="Отмена" onPress={() => { setChallenge(null); setError(''); }} disabled={disabled} secondary />
+                <ActionButton label="Отмена" onPress={cancel} disabled={disabled} secondary />
               </View>
             </>
           ) : (
