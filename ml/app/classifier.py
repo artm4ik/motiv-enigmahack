@@ -38,7 +38,7 @@ MODEL_WORDS = set("деньги счет связь сеть скорость у
 def _fallback(text):
     oauth = bool(os.getenv("GIGACHAT_CREDENTIALS"))
     base = os.getenv("ML_BASE_URL") or ("https://api.giga.chat/v1" if oauth else "")
-    model = os.getenv("ML_MODEL") or ("GigaChat" if oauth else "")
+    model = os.getenv("ML_MODEL") or ("GigaChat-2" if oauth else "")
     if not base or not model or (oauth and base.rstrip("/") != "https://api.giga.chat/v1"):
         return "unclear"
     if os.getenv("ML_API_KEY") and urlsplit(base).scheme != "https":

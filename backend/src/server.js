@@ -100,7 +100,7 @@ app.use((error, _req, res, _next) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
-const server = app.listen(port, '0.0.0.0', () => console.log(`Backend listening on ${port}`));
+const server = app.listen(port, process.env.BIND_HOST ?? '0.0.0.0', () => console.log(`Backend listening on ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => server.close(() => db.end()));
 }

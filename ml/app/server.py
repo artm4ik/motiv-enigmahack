@@ -40,5 +40,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(os.getenv("ML_PORT", "8000"))
-    with ThreadingHTTPServer(("0.0.0.0", port), Handler) as server:
+    with ThreadingHTTPServer((os.getenv("BIND_HOST", "0.0.0.0"), port), Handler) as server:
         server.serve_forever()

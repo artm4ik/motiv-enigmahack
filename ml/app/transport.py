@@ -1,4 +1,6 @@
-from urllib.request import HTTPRedirectHandler, build_opener
+import os
+import ssl
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -7,4 +9,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 # Authenticated provider requests must never follow a redirect to a different host.
-open_request = build_opener(NoRedirect()).open
+context = ssl.create_default_context()
+if os.getenv("GIGACHAT_CA_FILE"):
+    context.load_verify_locations(cafile=os.environ["GIGACHAT_CA_FILE"])
+open_request = build_opener(NoRedirect(), HTTPSHandler(context=context)).open
