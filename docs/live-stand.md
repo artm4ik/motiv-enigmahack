@@ -15,7 +15,7 @@
 - GET /api/demo: в live-режиме {accounts:[],mode:"stand"}, никаких публичных токенов.
 - POST /api/login: {username,password}; POST /api/session: {token} WebView, валидируется запросом /profile на стенде. Ответ — непрозрачный локальный токен сессии, не JWT стенда.
 - GET /api/profile: компактная карточка баланса (форматированный баланс).
-- GET /api/overview: единый контракт кабинета с тарифом, balance/subscriptionFee/charges[].amount в целых копейках, ISO-датами, каталогом и action.offerId (в каждой доступной услуге поле offerId), paymentLimit в копейках и необязательной подсказкой. charges=null означает отсутствие доступной детализации, [] — подтверждённо пустой список; неизвестные даты/цены — null.
+- GET /api/overview: единый контракт кабинета с тарифом, balance/subscriptionFee/charges[].amount в целых копейках, ISO-датами, каталогом и offerId в каждой доступной для изменения услуге, paymentLimit в копейках и необязательной подсказкой. charges=null означает отсутствие доступной детализации, [] — подтверждённо пустой список; неизвестные даты/цены — null.
 - POST /api/chat: прежний контракт {text}; добавлены offer.offerId, extraOffer, payment, link.
 - POST /api/actions/start: {offerId,accepted:true}; цена и условия повторно сверяются с каталогом.
 - POST /api/actions/confirm: {challengeId,smsCode}; только код пользователя, одноразовое подтверждение; при неопределённом исходе не повторять автоматически.
