@@ -3,7 +3,8 @@ import os
 import threading
 import time
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from .transport import open_request
 from uuid import uuid4
 
 _lock = threading.Lock()
@@ -30,7 +31,7 @@ def access_token(deadline):
                 "Authorization": f"Basic {credentials}",
             },
         )
-        with urlopen(request, timeout=max(0.01, deadline - time.monotonic())) as response:
+        with open_request(request, timeout=max(0.01, deadline - time.monotonic())) as response:
             payload = json.loads(response.read(64 * 1024))
         _access_token = payload["access_token"]
         _expires_at = float(payload["expires_at"]) / 1000

@@ -31,7 +31,7 @@ function link(path,token) {
   if(token) u.hash = 'token='+encodeURIComponent(token);
   return u.href;
 }
-async function classify(text) {
+function localRoute(text) {
   if (/возврат|верни|оспорить|оператор|не помог|перенос номера|ошибочн.{0,15}плат|блокировк|сменить тариф/iu.test(text)) return 'handoff';
   if (/плат[её]ж не зачисл|не приш[её]л плат[её]ж/iu.test(text)) return 'payment_missing';
   if (/роуминг/iu.test(text)) return 'roaming';
@@ -42,18 +42,23 @@ async function classify(text) {
   if (/списал|списание|детализац|куда.{0,12}деньг/iu.test(text)) return 'charges';
   if (/инт[еи]рн[еи]т|инет|нет связи|медленн|мобильн.{0,8}данн/iu.test(text)) return 'internet';
   if (/баланс|тариф|остат|абонплат/iu.test(text)) return 'account';
-  // The ML service sees domain keywords only, never profile, credentials, raw messages or SMS.
+  return 'unclear';
+}
+
+async function classify(text, previousIntent) {
   const input = classifyInput(text);
-  if (!input) return 'unclear';
+  if (!input) return localRoute(text);
   try {
     const response = await fetch(new URL('/classify', process.env.ML_URL || 'http://127.0.0.1:8000'), {
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:input}),
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:input, previous_intent:previousIntent}),
       redirect:'error',signal:AbortSignal.timeout(4500)
     });
-    if(!response.ok) return 'unclear';
+    if(!response.ok) return localRoute(text);
     const {intent} = await response.json();
-    return intents.has(intent) ? intent : 'unclear';
-  } catch { return 'unclear'; }
+    if (['block_number','change_tariff'].includes(intent)) return 'handoff';
+    if (intent === 'unclear') return localRoute(text);
+    return intents.has(intent) || intent === 'off_topic' ? intent : 'unclear';
+  } catch { return localRoute(text); }
 }
 function choose(text) {
   if (/доступн.{0,8}интернет/iu.test(text)) return 2027;
@@ -66,7 +71,8 @@ async function answer(db,s,text) {
   // Conservatively reject phone-like requests rather than attempting to resolve another identity.
   if (/(?:\d[\s()+.-]*){10,}/.test(text)) return reply('restricted','Могу проверять только номер, с которого вы вошли.');
   if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) return reply('restricted','Могу помочь только с вашим тарифом, услугами и связью.');
-  const intent = await classify(text);
+  const intent = await classify(text, s.history.at(-1)?.intent);
+  if (intent === 'off_topic') return reply(intent,'Я помогаю с услугами Мотива. Подсказать по тарифу, связи или списаниям?');
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
   if(intent === 'handoff' || intent === 'payment_missing') {
     const checked = [...new Set(s.history.flatMap(x=>x.checked || []))].slice(-12);
@@ -192,7 +198,7 @@ export function registerLive(app,db) {
     try { result=await answer(db,s,text); }
     catch(e) { await audit(db,s,'chat','failed',{standCode:e instanceof stand.StandError?e.code:null,durationMs:Math.round(performance.now()-start)}); throw e; }
     // Keep only deterministic assistant output for the operator; never keep raw user text.
-    s.history.push({text:result.text,checked:result.checked,fields:result.fields});
+    s.history.push({intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
     if(s.history.length>8) s.history.shift();
     await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
     res.json(result);

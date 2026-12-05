@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.reply(400, {"error": "invalid_text"})
             return
-        self.reply(200, classify(text))
+        self.reply(200, classify(text, payload.get("previous_intent")))
 
 
 if __name__ == "__main__":
