@@ -9,6 +9,7 @@ import Message from './components/Message';
 import Overview from './components/Overview';
 import PageTransition from './components/PageTransition';
 import { color, ui } from './theme';
+import { takeWebViewToken } from './webview-token';
 
 const tabs = [
   ['home', 'Главная', 'home-outline'], ['plan', 'Тариф', 'cellular-outline'],
@@ -59,12 +60,7 @@ function SubscriberApp() {
     setLoadError('');
     let hostToken=null;
     if(Platform.OS==='web') {
-      const url=new URL(window.location.href);
-      hostToken=url.searchParams.get('token');
-      if(url.searchParams.has('token')) {
-        url.searchParams.delete('token');
-        window.history.replaceState(null,'',url.pathname+url.search+url.hash);
-      }
+      hostToken=takeWebViewToken(window.location,window.history);
     }
     try {
       const { accounts:records, mode:kind }=await request('/demo');
