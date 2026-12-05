@@ -14,6 +14,11 @@ jobs:
       COMPOSE_PROJECT_NAME: motiv-ci
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check WebView token handling
+        run: node --test frontend/test/webview-token.test.mjs
       - run: docker compose up --build --wait --wait-timeout 120
       - name: Check frontend and backend via nginx
         run: |
