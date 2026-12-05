@@ -64,5 +64,5 @@ class ClassificationServer(ThreadingHTTPServer):
 
 if __name__ == "__main__":
     port = int(os.getenv("ML_PORT", "8000"))
-    with ClassificationServer((os.getenv("BIND_HOST", "0.0.0.0"), port), Handler) as server:
+    with ClassificationServer((os.getenv("BIND_HOST", "127.0.0.1"), port), Handler) as server:
         server.serve_forever()

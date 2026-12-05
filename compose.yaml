@@ -33,6 +33,7 @@ services:
     build: ./ml
     networks: [classification]
     environment:
+      BIND_HOST: 0.0.0.0
       ML_BASE_URL: ${ML_BASE_URL:-}
       ML_MODEL: ${ML_MODEL:-}
       ML_API_KEY: ${ML_API_KEY:-}
@@ -46,6 +47,7 @@ services:
   backend:
     build: ./backend
     environment:
+      BIND_HOST: 0.0.0.0
       DEMO_MODE: ${DEMO_MODE:-true}
       STAND_URL: ${STAND_URL:-https://hackathon.motivtelecom.ru}
       CLIENT_ID: ${CLIENT_ID:-}

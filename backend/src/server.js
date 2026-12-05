@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import express from 'express';
 import pg from 'pg';
 import { demoAccounts, recentCharges, serviceCatalog } from './billing/demo.js';
@@ -115,7 +116,8 @@ app.use((error, _req, res, next) => {
 });
 
 const port = Number(process.env.PORT ?? 3000);
-const server = app.listen(port, process.env.BIND_HOST ?? '0.0.0.0', () => console.log(`Backend listening on ${port}`));
+const server = createServer({ headersTimeout: 10000, requestTimeout: 20000 }, app);
+server.listen(port, process.env.BIND_HOST ?? '127.0.0.1', () => console.log(`Backend listening on ${port}`));
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.once(signal, () => server.close(() => db.end()));
 }
