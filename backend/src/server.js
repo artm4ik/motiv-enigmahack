@@ -4,19 +4,24 @@ import pg from 'pg';
 import { demoAccounts } from './billing/demo.js';
 import { answerChat } from './chat.js';
 import { confirmChallenge, startChallenge } from './actions.js';
+import { registerLive } from './live.js';
+import { initSecurity } from './security.js';
+import { StandError } from './billing/stand.js';
 
-if (process.env.DEMO_MODE !== 'true') {
-  throw new Error('This scaffold requires DEMO_MODE=true. Add the real billing adapter before deployment.');
-}
+const demoMode = process.env.DEMO_MODE === 'true';
+if (!demoMode) initSecurity();
 
 const app = express();
 const db = new pg.Pool({ connectionTimeoutMillis: 4000 });
 const migration = await readFile(new URL('../db/001_initial.sql', import.meta.url), 'utf8');
 await db.query(migration);
+if (!demoMode) await db.query(await readFile(new URL('../db/002_secure_audit.sql', import.meta.url), 'utf8'));
 
 app.disable('x-powered-by');
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'no-store');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'no-referrer');
   if (process.env.DEV_WEB_ORIGIN && req.get('origin') === process.env.DEV_WEB_ORIGIN) {
     res.set('Access-Control-Allow-Origin', process.env.DEV_WEB_ORIGIN);
     res.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
@@ -31,6 +36,8 @@ app.get('/api/health', async (_req, res) => {
   await db.query('SELECT 1');
   res.json({ ok: true });
 });
+if (!demoMode) registerLive(app, db);
+else {
 app.get('/api/demo', (_req, res) => res.json({ accounts: demoAccounts }));
 
 app.use('/api', (req, res, next) => {
@@ -61,8 +68,13 @@ app.post('/api/actions/confirm', async (req, res) => {
   const { status, ...payload } = await confirmChallenge(db, req.subscriberId, req.body ?? {});
   res.status(status ?? 200).json(payload);
 });
+}
 app.use((_req, res) => res.status(404).json({ message: 'Маршрут не найден.' }));
 app.use((error, _req, res, _next) => {
+  if (error instanceof StandError && error.status < 500) {
+    const message = Number(error.code) === 10213 ? 'Неверный код из SMS.' : error.status === 401 ? 'Сессия истекла. Войдите снова.' : 'Стенд отклонил запрос. Проверьте условия или обратитесь к оператору.';
+    return res.status(error.status === 401 ? 401 : 400).json({message});
+  }
   const invalidBody = [400, 413].includes(error.status);
   if (!invalidBody) console.error(error.name, error.code);
   return res.status(invalidBody ? error.status : 503)
