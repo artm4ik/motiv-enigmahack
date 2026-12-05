@@ -35,10 +35,10 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.reply(400, {"error": "invalid_text"})
             return
-        self.reply(200, classify(text))
+        self.reply(200, classify(text, payload.get("previous_intent")))
 
 
 if __name__ == "__main__":
     port = int(os.getenv("ML_PORT", "8000"))
-    with ThreadingHTTPServer(("0.0.0.0", port), Handler) as server:
+    with ThreadingHTTPServer((os.getenv("BIND_HOST", "0.0.0.0"), port), Handler) as server:
         server.serve_forever()

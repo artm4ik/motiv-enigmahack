@@ -4,6 +4,7 @@
     "slug": "motiv-enigmahack",
     "version": "0.1.0",
     "orientation": "portrait",
-    "web": { "bundler": "metro", "output": "single" }
+    "web": { "bundler": "metro", "output": "single" },
+    "plugins": ["expo-font"]
   }
 }

@@ -1,153 +1,399 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View,
-} from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { request } from './api';
 import ActionButton from './components/ActionButton';
+import FeedbackPressable from './components/FeedbackPressable';
 import Message from './components/Message';
+import Overview from './components/Overview';
+import PageTransition from './components/PageTransition';
+import { color, ui } from './theme';
+import { takeWebViewToken } from './webview-token';
 
-const welcome = { text: 'Чем могу помочь?', topics: ['Не работает интернет', 'Проверить баланс', 'Почему списали деньги?'] };
+const tabs = [
+  ['home', 'Главная', 'home-outline'], ['plan', 'Тариф', 'cellular-outline'],
+  ['services', 'Услуги', 'grid-outline'], ['charges', 'Расходы', 'receipt-outline'],
+  ['chat', 'Помощь', 'chatbubble-ellipses-outline'],
+];
+const welcome = {
+  type: 'welcome',
+  text: 'Здравствуйте! Я помогу проверить интернет, разобраться в списаниях или управлять услугами.',
+  topics: ['Не работает интернет', 'Проверить баланс', 'Почему списали деньги?'],
+};
 
 export default function App() {
+  return (
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+      <SafeAreaView style={styles.safeArea}>
+        <SubscriberApp />
+      </SafeAreaView>
+    </SafeAreaProvider>
+  );
+}
+
+function SubscriberApp() {
   const [accounts, setAccounts] = useState([]);
   const [account, setAccount] = useState(null);
-  const [messages, setMessages] = useState([welcome]);
+  const [choose, setChoose] = useState(false);
+  const [loadError, setLoadError] = useState('');
+
+  const [mode, setMode] = useState(null);
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+  const activeToken = useRef(null);
+  const loginBusy = useRef(false);
+  const [history, setHistory] = useState({});
+  const [page, setPage] = useState('home');
+
+  function acceptAccount(record) {
+    if(!record?.token) throw new Error('Сессия не получена.');
+    activeToken.current=record.token;
+    setHistory({});
+    setAccount(record);
+    setPage('home');
+  }
+  async function loadAccounts() {
+    if(loginBusy.current) return;
+    loginBusy.current=true;
+    setLoadError('');
+    let hostToken=null;
+    if(Platform.OS==='web') {
+      hostToken=takeWebViewToken(window.location,window.history);
+    }
+    try {
+      const { accounts:records, mode:kind }=await request('/demo');
+      setMode(kind==='stand'?'stand':'demo');
+      if(kind==='stand') {
+        if(hostToken) {
+          const result=await request('/session',{data:{token:hostToken}});
+          acceptAccount(result.account);
+        }
+        return;
+      }
+      if (!records?.length) throw new Error('Тестовые абоненты пока недоступны.');
+      setAccounts(records);
+      activeToken.current=records[0].token;
+      setAccount(records[0]);
+    } catch(cause) {setLoadError(cause.message);}
+    finally {loginBusy.current=false;}
+  }
+  async function login() {
+    if(loginBusy.current) return;
+    loginBusy.current=true;
+    setLoggingIn(true);
+    setLoadError('');
+    try {
+      const result=await request('/login',{data:{username:username.trim(),password}});
+      acceptAccount(result.account);
+      setUsername('');
+    } catch(cause) {setLoadError(cause.message);}
+    finally {setPassword('');setLoggingIn(false);loginBusy.current=false;}
+  }
+  function expire(token) {
+    if(activeToken.current!==token)return;
+    activeToken.current=null;
+    setAccount(null);setHistory({});setPage('home');setChoose(false);
+    setLoadError('Сессия завершена. Войдите снова.');
+  }
+  async function logout() {
+    if(!account)return;
+    const token=account.token;
+    try {await request('/logout',{token,data:{}});}
+    catch(cause) {if(cause.status!==401){expire(token);setLoadError('Локальная сессия закрыта. Серверное завершение не подтверждено.');return;}}
+    expire(token);
+  }
+  useEffect(()=>{loadAccounts();},[]);
+
+  return (
+    <KeyboardAvoidingView style={styles.shell} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <StatusBar barStyle="light-content" />
+      <View style={styles.screen}>
+        <View style={styles.header}>
+          <Image accessibilityLabel="МОТИВ"
+            source={require('../assets/motiv-logo.png')} style={styles.brandMark} />
+          {account && mode==='stand' && <ActionButton label="Выйти" onPress={logout} secondary />}
+          {account && mode!=='stand' && <ActionButton label={choose ? 'Закрыть' : account.label + '  ▾'} onPress={() => setChoose(value => !value)} expanded={choose} secondary />}
+        </View>
+        {choose && mode!=='stand' && (
+          <View style={styles.picker}>
+            <Text style={ui.heading}>Тестовый абонент</Text>
+            <View style={styles.choices}>
+              {accounts.map(record => (
+                <ActionButton key={record.id} label={record.id} selected={record.id === account?.id} secondary
+                  onPress={() => { activeToken.current=record.token;setAccount(record); setChoose(false); }} />
+              ))}
+            </View>
+          </View>
+        )}
+        {account ? (
+          <Workspace key={account.token} account={account} mode={mode} onExpired={()=>expire(account.token)} page={page} go={setPage}
+            messages={history[account.id] ?? [welcome]}
+            append={entries => setHistory(previous => mode==='stand'&&activeToken.current!==account.token?previous:({
+              ...previous, [account.id]: [...(previous[account.id] ?? [welcome]), ...entries],
+            }))} />
+        ) : (
+          <View style={ui.content}>
+            {mode==='stand' ? <>
+              <Text style={ui.title}>Вход в Мотив</Text>
+              <Text style={ui.muted}>Введите номер и пароль тестового абонента стенда.</Text>
+              {loadError && <Text accessibilityRole="alert" style={ui.error}>{loadError}</Text>}
+              <TextInput accessibilityLabel="Номер телефона" keyboardType="phone-pad" autoComplete="tel" value={username} onChangeText={setUsername} style={styles.input} placeholder="Номер телефона" placeholderTextColor={color.muted} editable={!loggingIn} />
+              <TextInput accessibilityLabel="Пароль" secureTextEntry autoComplete="password" value={password} onChangeText={setPassword} style={styles.input} placeholder="Пароль" placeholderTextColor={color.muted} editable={!loggingIn} />
+              <ActionButton label={loggingIn?'Вхожу…':'Войти'} onPress={login} disabled={loggingIn||!username.trim()||!password} />
+            </> : loadError ? <>
+              <Text accessibilityRole="alert" style={ui.error}>{loadError}</Text>
+              <ActionButton label="Повторить подключение" onPress={loadAccounts} />
+            </> : <ActivityIndicator accessibilityLabel="Загружаю приложение" color={color.orange} />}
+          </View>
+        )}
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+function Workspace({ account, mode, onExpired, page, go, messages, append }) {
+  const [data, setData] = useState(null);
+  const [dataError, setDataError] = useState('');
   const [text, setText] = useState('');
   const [status, setStatus] = useState('');
   const [challenge, setChallenge] = useState(null);
   const [smsCode, setSmsCode] = useState('');
   const [error, setError] = useState('');
-  const scroll = useRef(null);
+  const [retryText, setRetryText] = useState('');
+  const [phone, setPhone] = useState(null);
+  const [topup, setTopup] = useState('');
   const inFlight = useRef(false);
+  const overviewRequest = useRef(0);
+  const scroll = useRef(null);
 
-  function loadAccounts() {
-    setError('');
-    setStatus('Загружаю тестовых абонентов…');
-    request('/demo')
-      .then(({ accounts: records }) => {
-        setAccounts(records);
-        setAccount(records[0] ?? null);
-      })
-      .catch(cause => setError(cause.message))
-      .finally(() => setStatus(''));
+  function refresh() {
+    const id = ++overviewRequest.current;
+    setDataError('');
+    request('/overview', { token: account.token }).then(value => {
+      if (id === overviewRequest.current) setData(value);
+    }).catch(cause => {
+      if (id === overviewRequest.current) {if(mode==='stand'&&cause.status===401)onExpired();else setDataError(cause.message);}
+    });
   }
 
-  useEffect(loadAccounts, []);
+  useEffect(()=>{refresh();}, []);
+  useEffect(()=>{
+    if(Platform.OS!=='web'||mode!=='stand')return;
+    const visible=()=>{if(document.visibilityState==='visible')refresh();};
+    window.addEventListener('focus',visible);
+    document.addEventListener('visibilitychange',visible);
+    return ()=>{window.removeEventListener('focus',visible);document.removeEventListener('visibilitychange',visible);};
+  },[]);
+  useEffect(()=>{if(mode==='stand'&&page==='services')refresh();},[page]);
 
-  function selectAccount(selected) {
-    setAccount(selected);
-    setMessages([welcome]);
-    setText('');
-    setError('');
-    setChallenge(null);
-    setSmsCode('');
-  }
-
-  async function run(message, operation) {
-    if (!account || inFlight.current) return;
+  async function run(label, action) {
+    if (inFlight.current) return;
     inFlight.current = true;
-    setStatus(message);
+    setStatus(label);
     setError('');
     try {
-      await operation(account.token);
+      await action();
     } catch (cause) {
-      setError(cause.message);
+      if(mode==='stand'&&cause.status===401)onExpired();else setError(cause.message);
     } finally {
       inFlight.current = false;
       setStatus('');
     }
   }
 
-  function send(input) {
+  function send(input, retry = false) {
     const body = input.trim();
-    if (!body) return;
-    run('Проверяю данные…', async token => {
+    if (!body || challenge || inFlight.current) return;
+    go('chat');
+    run('Проверяю данные…', async () => {
       setText('');
-      setMessages(previous => [...previous, { text: body, user: true }]);
-      const answer = await request('/chat', { token, data: { text: body } });
-      setMessages(previous => [...previous, answer]);
+      setRetryText(mode==='stand'?'':body);
+      if (!retry) append([{ text: body, user: true }]);
+      const answer = await request('/chat', { token: account.token, data: { text: body } });
+      append([answer]);
+      setRetryText('');
     });
   }
 
   function start(offer) {
-    run('Запрашиваю код…', async token => {
-      const { challengeId, message } = await request('/actions/start', {
-        token, data: { code: offer.code, operation: offer.operation, accepted: true },
-      });
-      setChallenge({ challengeId, message });
+    if (challenge || inFlight.current) return;
+    go('chat');
+    setRetryText('');
+    run('Запрашиваю SMS…', async () => {
+      if(mode==='stand'&&!offer.offerId)throw new Error('Обновите предложение услуги.');
+      let result;
+      try {result = await request('/actions/start', {
+        token: account.token, data: mode==='stand'?{offerId:offer.offerId,accepted:true}:{code:offer.code,operation:offer.operation,accepted:true},
+      });} catch(cause) {if(mode==='stand')refresh();throw cause;}
+      setPhone(null);
+      setChallenge({ ...result, offer });
       setSmsCode('');
     });
   }
 
   function confirm() {
-    run('Проверяю код…', async token => {
-      const { message } = await request('/actions/confirm', {
-        token, data: { challengeId: challenge.challengeId, smsCode },
-      });
-      setMessages(previous => [...previous, { text: message }]);
-      setChallenge(null);
-      setSmsCode('');
+    if (!challenge || smsCode.length !== 6) return;
+    run('Проверяю SMS-код…', async () => {
+      try {
+        const { message } = await request('/actions/confirm', {
+          token: account.token, data: { challengeId: challenge.challengeId, smsCode },
+        });
+        append([{ text: message }]);
+        setChallenge(null);
+        setPhone(null);
+        setSmsCode('');
+        refresh();
+      } catch (cause) {
+        setSmsCode('');
+        if (cause.code === 'challenge_closed' || (mode==='stand' && !['incorrect_code','retry_later'].includes(cause.code))) {setChallenge(null);setPhone(null);refresh();}
+        throw cause;
+      }
     });
   }
 
-  const disabled = !account || Boolean(status);
+  function cancel() {
+    if(!challenge)return;
+    run('Отменяю запрос…',async()=>{
+      await request('/actions/cancel',{token:account.token,data:{challengeId:challenge.challengeId}});
+      setChallenge(null);setPhone(null);setSmsCode('');refresh();
+    });
+  }
+  function phoneLink() {
+    run('Открываю телефон…',async()=>{const result=await request('/phone-link',{token:account.token});setPhone(result.url);});
+  }
+  function openLink(url) {
+    if(typeof url!=='string'||!url.startsWith('https://')){setError('Недопустимая ссылка.');return;}
+    if(Platform.OS==='web')window.open(url,'_blank','noopener,noreferrer');
+    else Linking.openURL(url).catch(()=>setError('Не удалось открыть ссылку.'));
+  }
+  function pay(offer) {
+    if(challenge||inFlight.current||mode!=='stand')return;
+    go('chat');
+    run('Готовлю ссылку на оплату…',async()=>{
+      const result=await request('/payment/link',{token:account.token,data:{offerId:offer.offerId,accepted:true}});
+      append([{text:result.message,link:{label:'Открыть страницу оплаты',url:result.url},receiptId:result.receiptId}]);
+    });
+  }
+  function quote() {
+    const match=/^(\d+)(?:[.,](\d{1,2}))?$/.exec(topup.trim());
+    const amount=match?Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')):NaN;
+    if(!Number.isSafeInteger(data?.paymentLimit)||!Number.isSafeInteger(amount)||amount<100||amount>1500000||amount>data.paymentLimit){setDataError('Введите корректную сумму в пределах доступного лимита.');return;}
+    go('chat');
+    run('Проверяю сумму…',async()=>{
+      const payment=await request('/payment/quote',{token:account.token,data:{amount}});
+      append([{text:'Подтвердите сумму. Оплату вы выполните самостоятельно.',payment}]);
+      setTopup('');
+    });
+  }
+  function checkPayment(receiptId) {
+    run('Проверяю платёж…',async()=>{
+      const result=await request('/payment/status',{token:account.token,data:{receiptId}});
+      append([{text:result.status==='paid'?'Платёж зачислен.':result.status==='pending'?'Платёж ещё не оплачен.':'Срок ссылки истёк.'}]);
+      refresh();
+    });
+  }
+
   return (
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <View style={styles.screen}>
-        <View style={styles.header}>
-          <Text accessibilityRole="header" style={styles.title}>Поддержка Мотива</Text>
-          <Text style={styles.subtitle}>Тестовый абонент</Text>
-          <View style={styles.accounts}>
-            {accounts.map(record => (
-              <ActionButton key={record.id} label={record.id} selected={record.id === account?.id} secondary
-                onPress={() => selectAccount(record)} disabled={Boolean(status)} />
-            ))}
-          </View>
-        </View>
-        <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.messages}
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-          {messages.map((entry, index) => (
-            <Message key={index} entry={entry} canAct={!disabled && !challenge} send={send} start={start} />
-          ))}
-          {status ? <View style={styles.progress}><ActivityIndicator color="#893407" /><Text accessibilityLiveRegion="polite">{status}</Text></View> : null}
-          {error ? <Text accessibilityLiveRegion="polite" style={styles.error}>{error}</Text> : null}
-          {!account && !status ? <ActionButton label="Подключиться снова" onPress={loadAccounts} secondary /> : null}
-        </ScrollView>
-        <View style={styles.composer}>
-          {challenge ? (
-            <>
-              <Text>{challenge.message}</Text>
-              <TextInput accessibilityLabel="Код из SMS" keyboardType="number-pad" maxLength={6} value={smsCode}
-                onChangeText={value => setSmsCode(value.replace(/[^0-9]/g, ''))} placeholder="Код из SMS" style={styles.input} />
-              <View style={styles.actions}>
-                <ActionButton label="Подтвердить" onPress={confirm} disabled={disabled || smsCode.length !== 6} />
-                <ActionButton label="Отмена" onPress={() => { setChallenge(null); setError(''); }} disabled={disabled} secondary />
+    <>
+      <PageTransition page={page}>
+        {page === 'chat' ? (
+          <>
+            <View style={[styles.chatTitle, ui.between]}>
+              <View>
+                <Text accessibilityRole="header" style={ui.title}>Помощь</Text>
+                <Text style={ui.muted}>Ассистент Мотива</Text>
               </View>
-            </>
-          ) : (
-            <View style={styles.actions}>
-              <TextInput accessibilityLabel="Сообщение" maxLength={1000} value={text} onChangeText={setText}
-                placeholder="Напишите вопрос" style={styles.input} onSubmitEditing={() => send(text)} editable={!disabled} />
-              <ActionButton label="Отправить" onPress={() => send(text)} disabled={disabled || !text.trim()} />
+              <Image accessible={false} source={require('../assets/support-assistant.png')} style={styles.assistant} />
             </View>
-          )}
-        </View>
+            <ScrollView ref={scroll} style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={ui.content}
+              onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+              {messages.map((entry, index) => (
+                <Message key={index} entry={entry} canAct={!status && !challenge} send={send} start={start} pay={pay} openLink={openLink} checkPayment={checkPayment} />
+              ))}
+              {status && <View style={ui.row}><ActivityIndicator color={color.orange} />
+                <Text accessibilityLiveRegion="polite" style={ui.muted}>{status}</Text></View>}
+              {error && !challenge && <View style={ui.card}>
+                <Text accessibilityRole="alert" style={ui.error}>{error}</Text>
+                {retryText && <ActionButton label="Повторить запрос" onPress={() => send(retryText, true)} secondary />}
+              </View>}
+            </ScrollView>
+            <View style={styles.composer}>
+              {challenge ? (
+                <>
+                  <Text accessibilityRole="header" style={ui.heading}>Код для услуги «{challenge.offer.name}»</Text>
+                  <Text style={ui.muted}>{challenge.message}</Text>
+                  {mode==='stand' && <ActionButton label={phone?'Открыть виртуальный телефон':'Получить ссылку на SMS'} onPress={()=>phone?openLink(phone):phoneLink()} disabled={Boolean(status)} secondary />}
+                  {error && <Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
+                  <TextInput accessibilityLabel="Код из SMS" keyboardType="number-pad" autoComplete="sms-otp"
+                    maxLength={6} value={smsCode} editable={!status}
+                    onChangeText={value => setSmsCode(value.replace(/[^0-9]/g, ''))} placeholderTextColor={color.muted} placeholder="6 цифр" style={styles.input} />
+                  <View style={ui.row}>
+                    <ActionButton label="Подтвердить" onPress={confirm} disabled={Boolean(status) || smsCode.length !== 6} />
+                    <ActionButton label="Отмена" secondary disabled={Boolean(status)}
+                      onPress={cancel} />
+                  </View>
+                </>
+              ) : (
+                <View style={ui.row}>
+                  <TextInput accessibilityLabel="Сообщение" maxLength={1000} value={text} onChangeText={setText}
+                    placeholderTextColor={color.muted} placeholder="Напишите вопрос" style={[styles.input, styles.flex]} onSubmitEditing={() => send(text)} editable={!status} />
+                  <ActionButton label="Отправить" onPress={() => send(text)} disabled={Boolean(status) || !text.trim()} />
+                </View>
+              )}
+            </View>
+          </>
+        ) : (
+          <ScrollView key={page} style={styles.scroll} contentContainerStyle={ui.content}>
+            <Overview page={page} data={data} go={go} ask={send} start={start} disabled={Boolean(status||challenge)} />
+            {mode==='stand'&&page==='home'&&data?.proactive&&<View style={ui.card}><Text style={ui.muted}>{data.proactive}</Text><ActionButton label="Проверить баланс" onPress={()=>send('Проверить баланс')} secondary /></View>}
+            {mode==='stand'&&page==='home'&&Number.isSafeInteger(data?.paymentLimit)&&data.paymentLimit>=100&&<View style={ui.card}>
+              <Text style={ui.heading}>Пополнить баланс</Text>
+              <Text style={ui.muted}>Доступный лимит: {data.paymentLimit/100} ₽</Text>
+              <TextInput accessibilityLabel="Сумма пополнения в рублях" keyboardType="decimal-pad" value={topup} onChangeText={setTopup} style={styles.input} placeholder="Сумма в ₽" placeholderTextColor={color.muted} />
+              <ActionButton label="Проверить сумму" onPress={quote} disabled={Boolean(status||challenge)||!topup.trim()} />
+            </View>}
+            {dataError ? <View style={ui.card}>
+              <Text accessibilityRole="alert" style={ui.error}>{dataError}</Text>
+              <ActionButton label="Обновить данные" onPress={refresh} secondary />
+            </View> : !data && <ActivityIndicator accessibilityLabel="Загружаю данные" color={color.orange} />}
+          </ScrollView>
+        )}
+      </PageTransition>
+      <View accessibilityRole="tablist" accessibilityLabel="Разделы приложения" style={styles.nav}>
+        {tabs.map(([id, label, icon]) => (
+          <FeedbackPressable key={id} accessibilityRole="tab" accessibilityLabel={label}
+            accessibilityState={{ selected: page === id, disabled: Boolean(challenge || status) }}
+            disabled={Boolean(challenge || status)} onPress={() => go(id)}
+            style={[styles.tab, page === id && styles.selected]}>
+            <Ionicons name={icon} size={21} color={page === id ? color.orange : color.muted} accessible={false} />
+            <Text style={[styles.tabLabel, page === id && styles.selectedLabel]}>{label}</Text>
+          </FeedbackPressable>
+        ))}
       </View>
-    </KeyboardAvoidingView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#F3E9DF', alignItems: 'center' },
-  screen: { flex: 1, width: '100%', maxWidth: 480, backgroundColor: '#FBF7F1' },
-  header: { gap: 7, padding: 15, backgroundColor: '#FFFFFF' },
-  title: { color: '#251A14', fontSize: 23, fontWeight: '800' },
-  subtitle: { color: '#635246', fontSize: 13 },
-  accounts: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  messages: { gap: 11, padding: 14 },
-  progress: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  error: { color: '#8D241B', fontSize: 15 },
-  composer: { gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: '#E8D9CA', backgroundColor: '#FFFFFF' },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { flex: 1, minHeight: 44, paddingHorizontal: 10, backgroundColor: '#FCF8F3', borderWidth: 1, borderColor: '#DAC8B9', borderRadius: 10, color: '#251A14', fontSize: 16 },
+  safeArea: { flex: 1, backgroundColor: color.canvas },
+  shell: { flex: 1, backgroundColor: color.canvas, alignItems: 'center' },
+  screen: { flex: 1, minHeight: 0, width: '100%', maxWidth: 480, backgroundColor: color.base },
+  header: { ...ui.between, minHeight: 65, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: color.paper, borderBottomWidth: 1, borderColor: color.line },
+  brandMark: { width: 126, height: 26, resizeMode: 'contain' },
+  picker: { gap: 8, padding: 14, backgroundColor: color.paper, borderBottomWidth: 1, borderColor: color.line },
+  choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  chatTitle: { paddingHorizontal: 18, paddingTop: 16, paddingBottom: 4 },
+  assistant: { width: 62, height: 62, resizeMode: 'contain' },
+  scroll: { flex: 1, minHeight: 0 },
+  composer: { gap: 8, padding: 12, borderTopWidth: 1, borderColor: color.line, backgroundColor: color.paper },
+  input: { minHeight: 46, minWidth: 0, paddingHorizontal: 12, borderRadius: 13, borderWidth: 1, borderColor: color.line,
+    backgroundColor: color.base, color: color.ink, fontSize: 16 },
+  flex: { flex: 1 },
+  nav: { flexDirection: 'row', backgroundColor: color.paper, borderWidth: 1, borderColor: color.line, marginHorizontal: 12, marginTop: 4, marginBottom: 10, borderRadius: 22, padding: 5, gap: 2 },
+  tab: { flex: 1, minWidth: 0, minHeight: 50, alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 5, borderRadius: 15 },
+  selected: { backgroundColor: color.peach },
+  tabLabel: { fontSize: 12, fontWeight: '700', color: color.muted, textAlign: 'center' },
+  selectedLabel: { color: color.orange },
 });

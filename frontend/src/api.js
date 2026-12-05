@@ -10,9 +10,15 @@ export async function request(path, { token, data } = {}) {
   const response = await fetch(`${baseUrl}/api${path}`, {
     method: data ? 'POST' : 'GET',
     headers,
+    cache: 'no-store',
     body: data ? JSON.stringify(data) : undefined,
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.message ?? 'Не удалось выполнить запрос.');
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) {
+    const error = new Error(payload?.message ?? 'Сервис временно недоступен. Попробуйте ещё раз.');
+    error.code = payload?.code;
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }

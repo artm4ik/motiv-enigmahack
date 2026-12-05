@@ -18,6 +18,8 @@ services:
       ML_BASE_URL: ${ML_BASE_URL:-}
       ML_MODEL: ${ML_MODEL:-}
       ML_API_KEY: ${ML_API_KEY:-}
+      GIGACHAT_CREDENTIALS: ${GIGACHAT_CREDENTIALS:-}
+      GIGACHAT_SCOPE: ${GIGACHAT_SCOPE:-}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
       interval: 4s
@@ -26,7 +28,12 @@ services:
   backend:
     build: ./backend
     environment:
-      DEMO_MODE: "true"
+      DEMO_MODE: ${DEMO_MODE:-true}
+      STAND_URL: ${STAND_URL:-https://hackathon.motivtelecom.ru}
+      CLIENT_ID: ${CLIENT_ID:-}
+      CLIENT_SECRET: ${CLIENT_SECRET:-}
+      DATA_KEY: ${DATA_KEY:-}
+      CAPTCHA_URL: ${CAPTCHA_URL:-}
       PGHOST: db
       PGDATABASE: ${POSTGRES_DB:-motiv}
       PGUSER: ${POSTGRES_USER:-motiv}
