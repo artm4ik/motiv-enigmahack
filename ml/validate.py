@@ -31,8 +31,8 @@ CASES = {
 }
 
 
-def evaluate():
-    pairs = [(label, text) for label, texts in CASES.items() for text in texts]
+def evaluate(cases):
+    pairs = [(label, text) for label, texts in cases.items() for text in texts]
     js = """import { classifyInput } from './backend/src/security.js';
     let input = '';
     for await (const chunk of process.stdin) input += chunk;
@@ -58,20 +58,31 @@ def evaluate():
             count * ((expected == label) + (actual == label))
             for (expected, actual), count in counts.items()
         )
-        for label in CASES
+        for label in cases
     }
     case_scores = [score for label, score in scores.items() if label not in ("unclear", "off_topic", "handoff")]
-    print(f"Correct {sum(counts[label, label] for label in CASES)}/{len(pairs)}")
+    correct = sum(counts[label, label] for label in cases)
+    print(f"Correct {correct}/{len(pairs)}")
     print(f"Macro-F1 (18): {statistics.mean(scores.values()):.3f}")
     print(f"Macro-F1 (15 case intents): {statistics.mean(case_scores):.3f}")
     print(f"Sources: {dict(sources)}, median ms: {1000 * statistics.median(latency):.2f}")
+    return correct == len(pairs)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Allow the configured model API to be called")
-    if parser.parse_args().live:
-        evaluate()
+    parser.add_argument("--require-all", action="store_true", help="Fail if any regression case is misclassified")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--review", action="store_true", help="Use the cases that informed the latest fixes")
+    group.add_argument("--holdout", action="store_true", help="Use the acceptance set frozen after the latest fixes")
+    args = parser.parse_args()
+    dataset = "holdout.json" if args.holdout else "review-cases.json" if args.review else None
+    cases = json.loads(Path(__file__).with_name(dataset).read_text(encoding="utf-8")) if dataset else CASES
+    if args.live:
+        passed = evaluate(cases)
     else:
         with patch("app.classifier._fallback", return_value="unclear"):
-            evaluate()
+            passed = evaluate(cases)
+    if args.require_all and not passed:
+        raise SystemExit(1)
