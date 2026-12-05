@@ -24,7 +24,7 @@ const same = (a,b) => b && a.code === b.code && a.operation === b.operation &&
 function link(path,token) {
   const base = new URL(process.env.STAND_URL || 'https://hackathon.motivtelecom.ru');
   const u = new URL(path,base);
-  if(u.origin !== base.origin || u.protocol !== 'https:' || u.username || u.password) throw new Error('Untrusted stand URL');
+  if(u.origin !== base.origin || u.protocol !== 'https:' || u.username || u.password || (u.pathname !== '/phone' && !u.pathname.startsWith('/pay/'))) throw new Error('Untrusted stand URL');
   if(token) u.hash = 'token='+encodeURIComponent(token);
   return u.href;
 }
@@ -67,8 +67,8 @@ async function answer(db,s,text) {
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
   if(intent === 'handoff' || intent === 'payment_missing') {
     const checked = [...new Set(s.history.flatMap(x=>x.checked || []))].slice(-12);
-    const summary = s.history.map(x=>x.text).join('\n').slice(-3000) || 'Диагностика ещё не проводилась.';
-    const question = intent === 'payment_missing' ? 'Платёж не зачислен' : 'Запрошен оператор';
+    const summary = s.history.map(x=>[x.text,...(x.fields||[]).map(([k,v])=>k+': '+v)].join('\n')).join('\n').slice(-3000) || 'Диагностика ещё не проводилась.';
+    const question = intent === 'payment_missing' ? 'Платёж не зачислен' : /возврат|верни|оспорить/iu.test(text) ? 'Спор о списании или запрос возврата' : /блокировк/iu.test(text) ? 'Блокировка номера' : /перенос номера/iu.test(text) ? 'Перенос номера' : /сменить тариф/iu.test(text) ? 'Смена тарифа' : 'Запрошен оператор';
     await audit(db,s,'handoff','requested',{intent,checked});
     const result = await stand.handoff(s.token,{summary,question,checked,intent});
     if(!result.ticket_id) throw new Error('No handoff ticket');
@@ -91,6 +91,7 @@ async function answer(db,s,text) {
     const result = {...d,type:'diagnostic',intent,checked:checkNames.slice(0,reasonOrder.indexOf(d.reason)+1),topics:operator};
     delete result.serviceCode; delete result.operation;
     if(d.reason === 'whitelist') result.link = {label:'Список доступных ресурсов',url:'https://whitelist.motivtelecom.ru/'};
+    if(d.reason === 'cooldown' && !process.env.CAPTCHA_URL) result.text += ' Ссылка проверки ещё не настроена. Обратитесь к оператору.';
     if(d.reason === 'cooldown' && process.env.CAPTCHA_URL) {
       const u=new URL(process.env.CAPTCHA_URL);
       if(u.protocol==='https:' && !u.username && !u.password) result.link={label:'Пройти проверку',url:u.href};
@@ -166,16 +167,22 @@ export function registerLive(app,db) {
   app.get('/api/profile',async(req,res)=>{
     const b=stand.normalizeProfile(await stand.profile(req.session.token));
     await audit(db,req.session,'profile','read');
-    res.json({tariff:b.tariff,balance:rubles(b.balance),remainingGb:b.remainingGb,nextCharge:b.nextCharge});
+    const iso = /^\d{2}\.\d{2}\.\d{4}$/.test(b.nextCharge) ? b.nextCharge.split('.').reverse().join('-') : b.nextCharge.slice(0,10);
+    const today = new Date().toISOString().slice(0,10);
+    const days = (Date.parse(iso)-Date.parse(today))/86400000;
+    const proactive = days >= 0 && days <= 3 ? 'Скоро списание абонплаты. Проверить баланс?' : null;
+    res.json({tariff:b.tariff,balance:rubles(b.balance),remainingGb:b.remainingGb,nextCharge:b.nextCharge,proactive});
   });
   app.post('/api/chat',async(req,res)=>{
     const s=req.session,text=typeof req.body?.text==='string'?req.body.text.trim():'';
     if(!text||text.length>1000) return res.status(400).json({message:'Введите сообщение до 1000 символов.'});
     const start=performance.now();
     await audit(db,s,'chat','requested');
-    const result=await answer(db,s,text);
+    let result;
+    try { result=await answer(db,s,text); }
+    catch(e) { await audit(db,s,'chat','failed',{standCode:e instanceof stand.StandError?e.code:null,durationMs:Math.round(performance.now()-start)}); throw e; }
     // Keep only deterministic assistant output for the operator; never keep raw user text.
-    s.history.push({text:result.text,checked:result.checked});
+    s.history.push({text:result.text,checked:result.checked,fields:result.fields});
     if(s.history.length>8) s.history.shift();
     await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
     res.json(result);

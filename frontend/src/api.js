@@ -14,6 +14,6 @@ export async function request(path, { token, data } = {}) {
     body: data ? JSON.stringify(data) : undefined,
   });
   const payload = await response.json();
-  if (!response.ok) throw new Error(payload.message ?? 'Не удалось выполнить запрос.');
+  if (!response.ok) { const error = new Error(payload.message ?? 'Не удалось выполнить запрос.'); error.status = response.status; throw error; }
   return payload;
 }

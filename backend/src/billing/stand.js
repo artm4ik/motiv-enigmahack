@@ -64,7 +64,7 @@ export function normalizeProfile(p) {
 }
 export const allowedServices = new Set([1244, 2027, 1740, 1249]);
 export function availableOffer(p, code, operation) {
-  if (!allowedServices.has(code) || !['activate','deactivate'].includes(operation)) return null;
+  if (!allowedServices.has(code) || !['activate','deactivate'].includes(operation) || (operation === 'deactivate' && [1740,1249].includes(code))) return null;
   const s = p.available_services?.find(x => Number(x.id) === code);
   if (!s || (operation === 'activate' ? s.can_activate !== true : s.can_deactivate !== true)) return null;
   const price = kopecks(s.price_rub);

@@ -55,7 +55,7 @@ export default function App() {
     setMessages([welcome]);
     const profile = await request('/profile', { token: record.token });
     setMessages([{ text: 'Ваш баланс', fields: [['Баланс', profile.balance], ['Тариф', profile.tariff],
-      ['Следующее списание', profile.nextCharge]] }, welcome]);
+      ['Следующее списание', profile.nextCharge]] }, ...(profile.proactive ? [{text:profile.proactive,topics:['Проверить баланс']}] : []), welcome]);
   }
 
   async function signIn() {
@@ -93,6 +93,7 @@ export default function App() {
     try {
       await operation(account.token);
     } catch (cause) {
+      if (mode === 'stand' && cause.status === 401) { setAccount(null); setMessages([welcome]); setChallenge(null); setSmsCode(''); setText(''); }
       setError(cause.message);
     } finally {
       inFlight.current = false;
