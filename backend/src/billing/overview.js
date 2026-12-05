@@ -38,9 +38,9 @@ export function buildOverview(p, makeOffer) {
     if(!Number.isSafeInteger(code)||code<=0||seen.has(code)||typeof s.name!=='string') continue;
     seen.add(code);
     const isActive=typeof s.is_active==='boolean'?s.is_active:active.has(code);
-    if(isActive) active.add(code);
+    if(isActive) active.add(code); else active.delete(code);
     const operation=isActive?'deactivate':'activate';
-    const action=allowedServices.has(code)?makeOffer(code,operation):null;
+    const action=allowedServices.has(code)&&typeof s.is_active==='boolean'?makeOffer(code,operation):null;
     let price=null;
     try {const n=kopecks(s.price_rub);if(n>=0)price=rubles(n);} catch {}
     services.push({code,name:s.name,active:isActive,price,terms:[s.conditions,s.period].filter(x=>typeof x==='string'&&x).join(' · '),operation,...(action||{}),actionable:!!action});

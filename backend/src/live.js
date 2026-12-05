@@ -76,7 +76,7 @@ async function answer(db,s,text) {
     const result = await stand.handoff(s.token,{summary,question,checked,intent});
     if(!result.ticket_id) throw new Error('No handoff ticket');
     await audit(db,s,'handoff','completed',{ticket:result.ticket_id});
-    return reply(intent,'Передал оператору результаты проверки. Повторять их не нужно.');
+    return reply(intent,'Передал оператору результаты проверки. Повторять их не нужно.',{type:'handoff'});
   }
   if(intent === 'roaming' || intent === 'settings') {
     const data = await stand.searchKB(s.token,intent==='roaming'?'роуминг':'настройки точки доступа APN режим модема');
@@ -167,7 +167,7 @@ export function registerLive(app,db) {
     if(!throttle(s.limits,'requests',60)) return res.status(429).json({message:'Слишком много запросов.'});
     req.session=s; next();
   });
-  app.post('/api/logout',async(req,res)=>{await audit(db,req.session,'logout','completed');revoke(req.get('authorization'));res.json({ok:true});});
+  app.post('/api/logout',async(req,res)=>{const s=req.session;revoke(req.get('authorization'));await audit(db,s,'logout','completed');res.json({ok:true});});
   app.get('/api/overview',async(req,res)=>{
     const s=req.session,p=await stand.profile(s.token);
     const data=buildOverview(p,(code,operation)=>offer(s,p,code,operation));
@@ -202,12 +202,12 @@ export function registerLive(app,db) {
     prune(s.offers); prune(s.pending);
     const o=s.offers.get(offerId);
     if(accepted!==true||!o||!o.code||s.pending.size||s.actionBusy)
-      return res.status(409).json({message:'Выберите актуальное предложение услуги.'});
+      return res.status(409).json({code:'offer_closed',message:'Выберите актуальное предложение услуги.'});
     if(!throttle(s.limits,'service_start',4)) return res.status(429).json({message:'Слишком много запросов SMS.'});
     s.offers.delete(offerId); s.actionBusy=true;
     try {
       const p=await stand.profile(s.token);
-      if(!same(o,stand.availableOffer(p,o.code,o.operation))) return res.status(409).json({message:'Условия изменились. Запросите предложение заново.'});
+      if(!same(o,stand.availableOffer(p,o.code,o.operation))) return res.status(409).json({code:'offer_closed',message:'Условия изменились. Запросите предложение заново.'});
       await audit(db,s,'service_check','requested',{code:o.code,operation:o.operation,price:o.priceKopecks});
       const result=await stand.checkService(s.token,o.code,o.operation);
       if(typeof result.query_id!=='string'||!result.query_id) throw new Error('Missing stand challenge');

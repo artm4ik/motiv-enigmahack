@@ -105,7 +105,7 @@ function SubscriberApp() {
     if(!account)return;
     const token=account.token;
     try {await request('/logout',{token,data:{}});}
-    catch(cause) {if(cause.status!==401){setLoadError(cause.message);return;}}
+    catch(cause) {if(cause.status!==401){expire(token);setLoadError('Локальная сессия закрыта. Серверное завершение не подтверждено.');return;}}
     expire(token);
   }
   useEffect(()=>{loadAccounts();},[]);
@@ -149,7 +149,7 @@ function SubscriberApp() {
             </> : loadError ? <>
               <Text accessibilityRole="alert" style={ui.error}>{loadError}</Text>
               <ActionButton label="Повторить подключение" onPress={loadAccounts} />
-            </> : <ActivityIndicator accessibilityLabel="Загружаю тестовых абонентов" color={color.orange} />}
+            </> : <ActivityIndicator accessibilityLabel="Загружаю приложение" color={color.orange} />}
           </View>
         )}
       </View>
@@ -213,7 +213,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
     go('chat');
     run('Проверяю данные…', async () => {
       setText('');
-      setRetryText(body);
+      setRetryText(mode==='stand'?'':body);
       if (!retry) append([{ text: body, user: true }]);
       const answer = await request('/chat', { token: account.token, data: { text: body } });
       append([answer]);
@@ -227,9 +227,10 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
     setRetryText('');
     run('Запрашиваю SMS…', async () => {
       if(mode==='stand'&&!offer.offerId)throw new Error('Обновите предложение услуги.');
-      const result = await request('/actions/start', {
+      let result;
+      try {result = await request('/actions/start', {
         token: account.token, data: mode==='stand'?{offerId:offer.offerId,accepted:true}:{code:offer.code,operation:offer.operation,accepted:true},
-      });
+      });} catch(cause) {if(mode==='stand')refresh();throw cause;}
       setPhone(null);
       setChallenge({ ...result, offer });
       setSmsCode('');
@@ -282,7 +283,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
   function quote() {
     const match=/^(\d+)(?:[.,](\d{1,2}))?$/.exec(topup.trim());
     const amount=match?Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')):NaN;
-    if(!Number.isSafeInteger(amount)||amount<100||amount>1500000||amount>data?.paymentLimit){setDataError('Введите корректную сумму в пределах доступного лимита.');return;}
+    if(!Number.isSafeInteger(data?.paymentLimit)||!Number.isSafeInteger(amount)||amount<100||amount>1500000||amount>data.paymentLimit){setDataError('Введите корректную сумму в пределах доступного лимита.');return;}
     go('chat');
     run('Проверяю сумму…',async()=>{
       const payment=await request('/payment/quote',{token:account.token,data:{amount}});
