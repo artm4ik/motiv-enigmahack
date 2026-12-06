@@ -65,7 +65,10 @@ jobs:
           curl --fail --silent --show-error --no-buffer http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-8' -H 'Content-Type: application/json' \
             -H 'Accept: application/x-ndjson' --data '{"text":"Не работает интернет"}' |
-            jq -se 'length == 2 and .[0] == {"type":"progress","stage":"demo"} and .[1].result.reason == "normal"'
+            jq -se 'length == 3 and .[0] == {"type":"progress","stage":"demo"}
+              and .[1] == {"type":"progress","stage":"explaining"}
+              and .[2].type == "result" and .[2].result.reason == "normal"
+              and .[2].result.explanation == null'
           curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-5' -H 'Content-Type: application/json' \
             --data '{"text":"Превет, а какая завтра погода и почиму списали деньги?"}' |
