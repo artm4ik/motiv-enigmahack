@@ -6,6 +6,15 @@ const exact = new Set(lex.exact);
 const knowledge = JSON.parse(readFileSync(new URL('./support-knowledge.json', import.meta.url), 'utf8'));
 
 // Return only fixed, reviewed vocabulary, never unmatched user words.
+export function expandSupportPhrases(text) {
+  let result = text.toLowerCase().replaceAll('ё', 'е');
+  for (const [phrase, replacement] of lex.phrases ?? []) {
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\export function supportWord(word) {');
+    result = result.replace(new RegExp('(?<![а-яa-z0-9])' + escaped + '(?![а-яa-z0-9])', 'gu'), replacement);
+  }
+  return result;
+}
+
 export function supportWord(word) {
   word = word.toLowerCase().replaceAll('ё', 'е');
   if (canonical.has(word)) return word;
@@ -20,7 +29,7 @@ export function isSupportIntent(intent) {
 export function supportReply(intent) {
   if (!isSupportIntent(intent)) return null;
   const item = knowledge[intent];
-  return { type: 'text', intent, text: item.text, topics: [...item.topics],
-    link: { label: 'Инструкция / официальный сайт', url: item.source },
-    checked: ['Локальный справочник'] };
+  return { type: 'text', intent, text: item.text,
+    ...(item.topics?.length ? { topics: [...item.topics] } : {}),
+    sourceUrl: item.source, checked: ['Локальный справочник'] };
 }
