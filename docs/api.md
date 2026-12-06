@@ -7,13 +7,13 @@
 | GET | `/api/health` | — | `{ ok }` после проверки PostgreSQL |
 | GET | `/api/demo` | — | Вымышленные аккаунты `{ accounts: [{ id, label, token }] }` |
 | GET | `/api/overview` | — | Тариф, баланс, остатки, дата списания, демооперации и каталог услуг со статусами |
-| POST | `/api/chat` | `{ text }` | `{ type, intent, text, fields?, topics?, reason?, amount?, offer? }` |
+| POST | `/api/chat` | `{ text }` | `{ type, intent, text, fields?, topics?, reason?, amount?, offer?, explanation?, explanationSource? }` |
 | POST | `/api/actions/start` | `{ code, operation, accepted: true }` | `201 { challengeId, message }` |
 | POST | `/api/actions/confirm` | `{ challengeId, smsCode }` | `200 { message }` |
 
 `fields` содержит пары «подпись, значение», `topics` — готовые реплики пользователя. `amount` хранится в копейках. `offer` содержит `code`, `operation`, `name`, `price` и `terms`. Поле `message` в HTTP-ошибках можно показывать в интерфейсе. Изменение услуги происходит при подтверждении. Backend проверяет принадлежность, срок, число оставшихся попыток и одноразовость запроса.
 
-Python-сервис недоступен снаружи Compose. Его `POST /classify` принимает `{ text }` и отдаёт `{ intent, source }`. Классификация возвращает одну из семи демометок. Backend выбирает разрешённую операцию и формирует ответ с данными, полученными со стенда.
+Python-сервис недоступен снаружи Compose. Его `POST /classify` принимает `{ text, previous_intent?, agent? }`. При `agent: true` GigaChat возвращает тему и, при необходимости, код услуги из закрытого списка. Для этого режима Backend передаёт только разрешённую лексику. Иначе используется отдельный режим демо-классификации. Backend проверяет разрешённые действия и формирует подтверждённую часть ответа. Внутренний `POST /explain` получает код сценария, разрешённую лексику запроса и тему `{ scenario, focus?, question? }`. При успешной генерации ответ чата содержит `explanation` и `explanationSource: "gigachat"`. При недоступной генерации остаётся подтверждённая часть ответа. Клиенты с NDJSON могут получить этап `explaining`. Для продолжения темы демо-клиент может отправить `previousIntent` в запросе чата. На стенде предыдущая тема берётся из серверной сессии.
 
 ## Интеграция с организаторами
 

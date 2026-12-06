@@ -7,10 +7,12 @@ const headings = { diagnostic: 'Диагностика интернета', char
 
 export default function Message({ entry, canAct, send, start, pay, openLink, checkPayment }) {
   const { text, user, fields, topics, offer, type } = entry;
+  const replacesText = entry.explanation && (type === 'clarification' || entry.intent === 'off_topic');
   return (
     <View style={[styles.bubble, user && styles.user, type === 'welcome' && styles.welcome]}>
       {headings[type] && <Text style={ui.heading}>{headings[type]}</Text>}
-      <Text style={[ui.body, user && styles.userText]}>{text}</Text>
+      {entry.explanation && (replacesText || entry.explanation !== text) && <Text style={ui.body}>{entry.explanation}</Text>}
+      {!replacesText && <Text style={[ui.body, user && styles.userText]}>{text}</Text>}
       {fields?.map(([label, value]) => (
         <View key={label} style={styles.field}>
           <Text style={ui.muted}>{label}</Text>

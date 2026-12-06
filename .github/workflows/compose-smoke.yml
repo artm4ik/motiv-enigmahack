@@ -23,6 +23,7 @@ jobs:
         run: node --test frontend/test/*.test.mjs
       - name: Check synthetic ML regression sets
         run: |
+          python3 -m unittest discover -s ml
           python3 ml/validate.py --review --require-all
           python3 ml/validate.py --holdout --require-all
       - run: docker compose up --build --wait --wait-timeout 120
@@ -64,7 +65,8 @@ jobs:
           curl --fail --silent --show-error --no-buffer http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-8' -H 'Content-Type: application/json' \
             -H 'Accept: application/x-ndjson' --data '{"text":"Не работает интернет"}' |
-            jq -se 'length == 2 and .[0] == {"type":"progress","stage":"demo"} and .[1].result.reason == "normal"'
+            jq -se 'length == 2 and .[0] == {"type":"progress","stage":"demo"}
+              and .[1].type == "result" and .[1].result.reason == "normal"'
           curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-5' -H 'Content-Type: application/json' \
             --data '{"text":"Превет, а какая завтра погода и почиму списали деньги?"}' |

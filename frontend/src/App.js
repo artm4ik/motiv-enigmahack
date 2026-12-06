@@ -25,6 +25,7 @@ const chatStages = new Map([
   ['classifying', 'Определяю тему обращения…'],
   ['profile', 'Запрашиваю данные у Мотива…'],
   ['knowledge', 'Ищу ответ в базе знаний…'],
+  ['explaining', 'Формулирую пояснение…'],
   ['handoff', 'Передаю результаты оператору…'],
   ['demo', 'Проверяю демонстрационные данные…'],
 ]);
@@ -220,7 +221,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
       if (!retry) append([{ text: body, user: true }]);
       const answer = await request('/chat', {
         token: account.token,
-        data: { text: body },
+        data: { text: body, previousIntent: [...messages].reverse().find(entry => entry.intent)?.intent },
         onProgress: stage => {
           const label = chatStages.get(stage);
           if (label) setStatus(label);

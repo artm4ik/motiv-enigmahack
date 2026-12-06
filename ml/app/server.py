@@ -4,6 +4,8 @@ from threading import BoundedSemaphore
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .classifier import classify
+from .dialogue import route
+from .support import FAQ, explain
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -23,7 +25,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "not_found"})
 
     def do_POST(self):
-        if self.path != "/classify":
+        if self.path not in ("/classify", "/explain"):
             self.reply(404, {"error": "not_found"})
             return
         try:
@@ -31,11 +33,27 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 8192:
                 raise ValueError
             payload = json.loads(self.rfile.read(length))
-            text = payload.get("text") if isinstance(payload, dict) else None
+            if not isinstance(payload, dict):
+                raise ValueError
+            if self.path == "/explain":
+                if set(payload) - {"scenario", "focus", "question"} or not isinstance(payload.get("scenario"), str):
+                    raise ValueError
+                self.reply(200, {"explanation": explain(payload["scenario"], payload.get("focus"), payload.get("question"))})
+                return
+            text = payload.get("text")
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 1000:
                 raise ValueError
         except (ValueError, UnicodeError):
             self.reply(400, {"error": "invalid_text"})
+            return
+        if payload.get("agent") is True:
+            result = route(text, payload.get("previous_intent"))
+            if result is None:
+                self.reply(503, {"error": "model_unavailable"})
+                return
+            if result["intent"] in FAQ:
+                result["guidance"] = FAQ[result["intent"]][0]
+            self.reply(200, result)
             return
         self.reply(200, classify(text, payload.get("previous_intent")))
 

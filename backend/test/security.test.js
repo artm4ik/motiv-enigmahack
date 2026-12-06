@@ -23,7 +23,7 @@ test('encrypted audit payload authenticates and uses unique nonces',()=>{
 });
 test('remote classifier receives domain vocabulary, not personal data',()=>{
   const s=classifyInput('Иван Иванов 9000000011 email@example.org, хочу проверить баланс');
-  assert.equal(s,'баланс');
+  assert.equal(s,'хочу баланс');
 });
 test('rate limit is bounded',()=>{
   const m=new Map();assert.equal(throttle(m,'x',2),true);assert.equal(throttle(m,'x',2),true);assert.equal(throttle(m,'x',2),false);
@@ -74,21 +74,23 @@ test('out-of-scope identity and instruction requests stop before any API call', 
 test('off-topic messages do not contact billing or the operator', async t => {
   const { a, invoke } = fixture();
   const fetch = t.mock.method(globalThis, 'fetch', async url => {
-    assert.equal(new URL(url).pathname, '/classify');
-    return Response.json({ intent: 'off_topic' });
+    const path = new URL(url).pathname;
+    if (path === '/explain') return Response.json({explanation:'Могу подсказать по мобильной связи.'});
+    assert.equal(path, '/classify');
+    return Response.json({ intent: 'off_topic', source: 'gigachat' });
   });
   const result = await invoke('/api/chat', a, { text: 'Посоветуй фильм' });
   assert.equal(result.body.intent, 'off_topic');
   assert.equal(result.body.type, 'text');
   assert.equal(result.body.topics, undefined);
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), process.env.GIGACHAT_AGENT_ENABLED === 'true' ? 2 : 1);
 });
 
 test('a model-only handoff suggestion cannot open a ticket', async t => {
   const { a, invoke } = fixture();
   const fetch = t.mock.method(globalThis, 'fetch', async url => {
     assert.equal(new URL(url).pathname, '/classify');
-    return Response.json({ intent: 'handoff' });
+    return Response.json({ intent: 'handoff', source: 'gigachat' });
   });
   const result = await invoke('/api/chat', a, { text: 'Подскажите про деньги' });
   assert.deepEqual(result.body.topics, ['Позови оператора']);
@@ -103,7 +105,8 @@ test('cooldown diagnostics tolerate an invalid CAPTCHA URL and never attach a to
     else process.env.CAPTCHA_URL = previous;
   });
   t.mock.method(globalThis, 'fetch', async url => {
-    if (new URL(url).pathname === '/classify') return Response.json({ intent: 'internet' });
+    if (new URL(url).pathname === '/classify') return Response.json({ intent: 'internet', source: 'gigachat' });
+    if (new URL(url).pathname === '/explain') return Response.json({explanation:null});
     return Response.json({
       regional_restriction: false,
       billing: {

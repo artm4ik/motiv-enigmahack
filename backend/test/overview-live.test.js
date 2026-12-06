@@ -46,6 +46,8 @@ test('mocked live entry, cabinet, consent, SMS retries/cancel, payment receipt i
   t.mock.method(globalThis,'fetch',async (url,options)=>{
     const u=new URL(url),body=options.body?JSON.parse(options.body):null;
     const token=options.headers.Authorization;
+    if(u.pathname==='/classify')return Response.json({intent:'internet',source:'gigachat'});
+    if(u.pathname==='/explain')return Response.json({explanation:null});
     calls.push({path:u.pathname,body,token});
     assert.ok(['Bearer stand-a','Bearer stand-b'].includes(token));
     const result=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
