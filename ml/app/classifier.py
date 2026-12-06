@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from .gigachat import access_token
 from .transport import open_request
-from .support_model import classify_support
+from .support_model import ANCHORS, classify_support, normalize
 
 
 RULES = (
@@ -36,7 +36,7 @@ INTENTS = {intent for intent, _ in RULES} | {"unclear"}
 MODEL_WORDS = set("деньги счет связь сеть скорость услуга долг зарядить трафик звонки сим карта пополнение оплата платеж подписка телефон остаток интернет".split())
 
 
-def _fallback(text):
+def _fallback(text, allowed=None):
     oauth = bool(os.getenv("GIGACHAT_CREDENTIALS"))
     base = os.getenv("ML_BASE_URL") or ("https://api.giga.chat/v1" if oauth else "")
     model = os.getenv("ML_MODEL") or ("GigaChat-2" if oauth else "")
@@ -44,10 +44,11 @@ def _fallback(text):
         return "unclear"
     if os.getenv("ML_API_KEY") and urlsplit(base).scheme != "https":
         return "unclear"
+    allowed = INTENTS if allowed is None else allowed
     payload = {
         "model": model,
         "messages": [
-            {"role": "system", "content": "Верни ровно одну метку намерения из списка: " + ", ".join(sorted(INTENTS))},
+            {"role": "system", "content": "Верни ровно одну метку намерения из списка: " + ", ".join(sorted(allowed))},
             {"role": "user", "content": text},
         ],
     }
@@ -62,7 +63,7 @@ def _fallback(text):
         with open_request(request, timeout=max(0.01, deadline - time.monotonic())) as response:
             data = json.loads(response.read(256 * 1024))
         intent = data["choices"][0]["message"]["content"].strip().lower()
-        return intent if intent in INTENTS else "unclear"
+        return intent if intent in allowed else "unclear"
     except (URLError, TimeoutError, ValueError, KeyError, TypeError, IndexError, AttributeError):
         return "unclear"
 
@@ -74,6 +75,23 @@ def classify(text, previous=None):
     if rule_intent in {"handoff", "block_number", "change_tariff", "payment_missing", "charge_date", "activate", "deactivate"}:
         return {"intent": rule_intent, "source": "rules"}
     support = classify_support(normalized)
+    # Optional semantic-first mode: model participates even when a generic rule
+    # matched. It can only select a public FAQ or read-only account/diagnostic route.
+    # No external text or model-generated parameters are returned to Backend.
+    if os.getenv("ML_SEMANTIC_ROUTING") == "true":
+        safe = set(ANCHORS) | {"internet", "balance", "tariff", "package", "charges",
+                               "no_connection", "slow_internet", "settings", "roaming", "off_topic", "unclear"}
+        tokens = normalize(normalized)
+        # Discard unknown words, digits, URLs and credentials. Only the closed
+        # vocabulary reaches the provider, including in the demo route.
+        if tokens:
+            semantic = _fallback(" ".join(tokens), safe)
+            if semantic in safe and semantic != "unclear":
+                # A known core read route must not be replaced by an unrelated FAQ.
+                if semantic in ANCHORS and semantic != support:
+                    semantic = "unclear"
+                if semantic != "unclear":
+                    return {"intent": semantic, "source": "gigachat"}
     if support:
         return {"intent": support, "source": "learned"}
     if rule_intent:

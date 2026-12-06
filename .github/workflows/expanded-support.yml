@@ -18,6 +18,7 @@ jobs:
       - name: Validate new learned routes and preserve legacy classifiers
         run: |
           python3 ml/validate_expanded.py
+          (cd ml && python3 -m unittest test_semantic_routing)
           python3 ml/validate.py --review --require-all
           python3 ml/validate.py --holdout --require-all
       - name: Backend regression tests
