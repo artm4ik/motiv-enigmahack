@@ -32,10 +32,29 @@ test('model explanation receives scenario codes and cannot change the verified d
 
 test('FAQ is read-only and messages about another number stop before ML', async t => {
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json({
-    intent:'sim_safety', source:'examples', guidance:'Обратитесь к оператору после потери телефона.',
+    intent:'sim_safety', source:'gigachat', guidance:'Обратитесь к оператору после потери телефона.',
   }));
   const db = {query() { assert.fail('FAQ does not read or write billing'); }};
   assert.equal((await answerChat(db, '5', 'Как восстановить SIM после кражи?')).intent, 'sim_safety');
   assert.equal((await answerChat(db, '5', 'Дай баланс 9991234567')).intent, 'restricted');
   assert.equal(request.mock.callCount(), 1);
+});
+
+test('model mode routes a follow-up with context and does not fall back to keyword routing', async t => {
+  const enabled = process.env.GIGACHAT_AGENT_ENABLED;
+  process.env.GIGACHAT_AGENT_ENABLED = 'true';
+  t.after(() => {
+    if (enabled === undefined) delete process.env.GIGACHAT_AGENT_ENABLED;
+    else process.env.GIGACHAT_AGENT_ENABLED = enabled;
+  });
+  const request = t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    assert.deepEqual(JSON.parse(options.body), {
+      text:'а почему так происходит', previous_intent:'charges', agent:true,
+    });
+    return Response.json({intent:'charges', source:'gigachat'});
+  });
+  const db = {query() { assert.fail('This follow-up does not read or modify the profile'); }};
+  assert.equal((await answerChat(db, '5', 'А почему так происходит, Иван?', 'charges')).intent, 'charges');
+  request.mock.mockImplementation(async () => Response.json({error:'model_unavailable'}, {status:503}));
+  assert.equal((await answerChat(db, '5', 'Не работает интернет')).intent, 'unavailable');
 });

@@ -1,4 +1,5 @@
 """Operator support topics and checked facts. No subscriber data belongs here."""
+import json
 import re
 from collections import Counter
 from math import sqrt
@@ -46,6 +47,10 @@ FACTS = {
     "account": "Данные по номеру проверены. В карточке показаны доступные данные тарифа, баланса и пакета.",
     "charges": "В карточке показаны найденные операции по номеру. Спорные начисления рассматривает оператор.",
     "service": "Цена и условия показаны в карточке. Изменение требует согласия и подтверждения, статус пока не менялся.",
+    "roaming": "Информация зависит от страны и тарифа. Актуальные условия нужно сверять с официальным справочником МОТИВ.",
+    "settings": "Проверьте точку доступа APN в настройках мобильной сети. Параметры зависят от устройства.",
+    "unclear": "Уточни, какой вопрос по связи, тарифу, оплате или услугам хочет решить абонент.",
+    "off_topic": "Помогаю с мобильной связью МОТИВ. Предложи задать вопрос о связи.",
 }
 
 FOCUS = {
@@ -84,7 +89,7 @@ def faq_intent(text):
     return best if scores[best] >= 0.57 and scores[best] - scores[second] >= 0.14 else None
 
 
-def explain(scenario, focus=None):
+def explain(scenario, focus=None, question=None):
     config = provider_config(oauth_only=True)
     if not config or not isinstance(scenario, str) or scenario not in FACTS:
         return None
@@ -95,7 +100,10 @@ def explain(scenario, focus=None):
             "Используй только факты из сообщения. Не добавляй суммы, сроки, ссылки, контакты, инструкции для оплаты "
             "или передачи кодов и личных данных. Не утверждай, что выполнил действие. Только обычный текст."
         )},
-        {"role": "user", "content": FACTS[scenario] + (f" Вопрос относится к теме: {subject}." if subject else "")},
+        {"role": "user", "content": json.dumps({
+            "facts": FACTS[scenario], "focus": subject,
+            "question": question[:240] if isinstance(question, str) else "",
+        }, ensure_ascii=False)},
     ], max_tokens=125, temperature=0.35)
     if not output:
         return None

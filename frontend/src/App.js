@@ -221,7 +221,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
       if (!retry) append([{ text: body, user: true }]);
       const answer = await request('/chat', {
         token: account.token,
-        data: { text: body },
+        data: { text: body, previousIntent: [...messages].reverse().find(entry => entry.intent)?.intent },
         onProgress: stage => {
           const label = chatStages.get(stage);
           if (label) setStatus(label);

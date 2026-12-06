@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import * as stand from './billing/stand.js';
 import { buildOverview, normalizeCharges } from './billing/overview.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
-import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit, classifyInput } from './security.js';
+import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit } from './security.js';
 import { sendChat } from './chat-response.js';
-import { callMl, faqReply, withExplanation } from './support-agent.js';
+import { agentEnabled, classifySupport, faqReply, modelUnavailable, selectedService, withExplanation } from './support-agent.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
 const topics = ['Не работает интернет','Проверить баланс','Почему списали деньги?'];
@@ -39,59 +39,28 @@ function link(path, expectedPath, token) {
   if(token && legacyTokenLinksEnabled()) u.hash = 'token='+encodeURIComponent(token);
   return u.href;
 }
-function localRoute(text) {
-  if (/возврат|верни|оспорить|оператор|не помог|перенос номера|ошибочн.{0,15}плат|блокировк|сменить тариф/iu.test(text)) return 'handoff';
-  if (/плат[её]ж не зачисл|не приш[её]л плат[её]ж/iu.test(text)) return 'payment_missing';
-  if (/роуминг/iu.test(text)) return 'roaming';
-  if (/модем|точка доступа|настройки apn/iu.test(text)) return 'settings';
-  if (/отключ|убрать/iu.test(text) && /услуг|интернет|пакет/iu.test(text)) return 'deactivate';
-  if (/подключ|добавить|перезагруз/iu.test(text) && /услуг|интернет|пакет|тариф|гб/iu.test(text)) return 'activate';
-  if (/дат[ау].{0,12}списан|когда.{0,12}спиш/iu.test(text)) return 'account';
-  if (/списал|списание|детализац|куда.{0,12}деньг/iu.test(text)) return 'charges';
-  if (/инт[еи]рн[еи]т|инет|нет связи|медленн|мобильн.{0,8}данн/iu.test(text)) return 'internet';
-  if (/баланс|тариф|остат|абонплат/iu.test(text)) return 'account';
-  return 'unclear';
-}
-
-async function classify(text, previousIntent) {
-  const input = classifyInput(text);
-  if (!input) return localRoute(text);
-  try {
-    const data = await callMl('/classify', {text:input, previous_intent:previousIntent});
-    const guidance = faqReply(data);
-    if (guidance) return guidance;
-    const intent = data?.intent;
-    if (!intent) return localRoute(text);
-    if (['block_number','change_tariff'].includes(intent)) return 'handoff';
-    if (intent === 'unclear') return localRoute(text);
-    return intents.has(intent) || intent === 'off_topic' ? intent : 'unclear';
-  } catch { return localRoute(text); }
-}
-function choose(text) {
-  if (/доступн.{0,8}интернет/iu.test(text)) return 2027;
-  if (/мобильн.{0,8}интернет/iu.test(text)) return 1244;
-  if (/перезагруз.{0,15}тариф/iu.test(text)) return 1249;
-  if (/пакет.{0,10}3\s*гб|3\s*гб/iu.test(text)) return 1740;
-  return null;
-}
 async function answer(db,s,text,progress) {
   // Conservatively reject phone-like requests rather than attempting to resolve another identity.
   if (/(?:\d[\s()+.-]*){10,}/.test(text)) return reply('restricted','Могу проверять только номер, с которого вы вошли.');
   if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) return reply('restricted','Могу помочь только с вашим тарифом, услугами и связью.');
   progress('classifying');
-  const intent = await classify(text, s.history.at(-1)?.intent);
-  if (typeof intent === 'object') return intent;
+  const previous = s.history.at(-1)?.intent;
+  const confirmedOperator = text.toLowerCase() === 'позови оператора';
+  const classified = confirmedOperator ? {intent:'handoff'} : await classifySupport(text, previous);
+  if (!classified && agentEnabled()) return modelUnavailable();
+  const guidance = faqReply(classified);
+  if (guidance) return guidance;
+  const modelIntent = classified?.intent;
+  const needsOperator = ['handoff','payment_missing','block_number','change_tariff'].includes(modelIntent);
+  const intent = needsOperator ? modelIntent : intents.has(modelIntent) || modelIntent === 'off_topic' ? modelIntent : 'unclear';
   if (intent === 'off_topic') return reply(intent,'Я помогаю с услугами Мотива. Подсказать по тарифу, связи или списаниям?');
-  if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
-  if(intent === 'handoff' || intent === 'payment_missing') {
-    const direct = localRoute(text);
-    if (direct !== 'handoff' && direct !== 'payment_missing') {
-      return reply('unclear','Передать вопрос оператору?',{topics:operator});
-    }
+  if (intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{type:'clarification',topics});
+  if (needsOperator) {
+    if (!confirmedOperator) return reply('unclear','Передать вопрос оператору?',{topics:operator});
     progress('handoff');
     const checked = [...new Set(s.history.flatMap(x=>x.checked || []))].slice(-12);
     const summary = s.history.map(x=>[x.text,...(x.fields||[]).map(([k,v])=>k+': '+v)].join('\n')).join('\n').slice(-3000) || 'Диагностика ещё не проводилась.';
-    const question = intent === 'payment_missing' ? 'Платёж не зачислен' : /возврат|верни|оспорить/iu.test(text) ? 'Спор о списании или запрос возврата' : /блокировк/iu.test(text) ? 'Блокировка номера' : /перенос номера/iu.test(text) ? 'Перенос номера' : /сменить тариф/iu.test(text) ? 'Смена тарифа' : 'Запрошен оператор';
+    const question = 'Запрошен оператор';
     await audit(db,s,'handoff','requested',{intent,checked});
     const result = await stand.handoff(s.token,{summary,question,checked,intent});
     if(!result.ticket_id) throw new Error('No handoff ticket');
@@ -155,7 +124,7 @@ async function answer(db,s,text,progress) {
     return reply(intent,'Операции из детализации вашего номера',{type:'charges',fields,offer:paid?offer(s,p,paid.serviceCode,'deactivate'):undefined,topics:['Попросить возврат'],checked:['Детализация']});
   }
   if(intent === 'activate' || intent === 'deactivate') {
-    const code=choose(text);
+    const code=selectedService(classified, false);
     if(!code) return reply(intent,'Уточните название услуги.',{topics:operator});
     const o=offer(s,p,code,intent);
     return o ? reply(intent,'Проверьте цену и условия услуги.',{type:'service',offer:o,checked:['Каталог услуг']})
@@ -225,7 +194,7 @@ export function registerLive(app,db) {
       s.history.push({intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
       if(s.history.length>8) s.history.shift();
       await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
-      return withExplanation(result, progress);
+      return withExplanation(result, progress, text);
     });
   });
   app.post('/api/actions/start',async(req,res)=>{

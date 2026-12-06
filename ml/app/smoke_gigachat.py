@@ -18,19 +18,21 @@ def main():
     if cert.is_file():
         os.environ.setdefault("GIGACHAT_CA_FILE", str(cert))
 
-    from .classifier import classify
+    from .dialogue import route
     from .gigachat import provider_config
     from .support import explain
 
     if not provider_config(oauth_only=True):
         raise SystemExit("GigaChat is not configured. Set GIGACHAT_CREDENTIALS and GIGACHAT_SCOPE.")
-    classification = classify("деньги счет")
-    explanation = explain("negative_balance", "no_connection")
-    print(f"Remote classification: {classification['source']} ({classification['intent']})")
+    classification = route("превет а какая завтра погода и почиму списали деньги", None)
+    followup = route("а почему так происходит", "charges")
+    explanation = explain("negative_balance", "no_connection", "почему связь пропала")
+    print(f"Remote classification: {classification}")
+    print(f"Remote follow-up: {followup}")
     print(f"Remote generation accepted: {'yes' if explanation else 'no'}")
     if explanation:
         print(explanation)
-    if classification["source"] != "fallback" or not explanation:
+    if not classification or classification["intent"] != "charges" or not followup or followup["intent"] != "charges" or not explanation:
         raise SystemExit(1)
 
 

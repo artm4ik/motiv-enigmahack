@@ -80,12 +80,13 @@ app.post('/api/chat', async (req, res) => {
   }
   return sendChat(req, res, async progress => {
     progress('demo');
-    const result = await answerChat(db, req.subscriberId, text);
+    const previousIntent = typeof req.body?.previousIntent === 'string' ? req.body.previousIntent.slice(0, 40) : undefined;
+    const result = await answerChat(db, req.subscriberId, text, previousIntent);
     await db.query(
       'INSERT INTO chat_events (subscriber_id, intent, result_type) VALUES ($1, $2, $3)',
       [req.subscriberId, result.intent, result.type],
     );
-    return withExplanation(result, progress);
+    return withExplanation(result, progress, text);
   });
 });
 
