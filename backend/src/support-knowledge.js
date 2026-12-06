@@ -7,10 +7,12 @@ const knowledge = JSON.parse(readFileSync(new URL('./support-knowledge.json', im
 
 // Return only fixed, reviewed vocabulary, never unmatched user words.
 export function expandSupportPhrases(text) {
-  let result = text.toLowerCase().replaceAll('ё', 'е');
+  let result = text.toLowerCase().replaceAll('ё', 'е')
+    .replace(/https?:\/\/\S+|\S+@\S+/giu, ' ');
   for (const [phrase, replacement] of lex.phrases ?? []) {
-    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\export function supportWord(word) {');
-    result = result.replace(new RegExp('(?<![а-яa-z0-9])' + escaped + '(?![а-яa-z0-9])', 'gu'), replacement);
+    // All phrases in this reviewed dictionary are literal words and spaces.
+    if (!/^[а-яa-z0-9 ]+$/u.test(phrase)) continue;
+    result = result.replace(new RegExp('(?<![а-яa-z0-9])' + phrase + '(?![а-яa-z0-9])', 'gu'), replacement);
   }
   return result;
 }

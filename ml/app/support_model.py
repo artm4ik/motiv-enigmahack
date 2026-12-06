@@ -18,8 +18,16 @@ CANONICAL = {value for _, value in ALIASES}
 EXACT_MAP = dict(ALIASES)
 
 
-def normalize(text):
+def expand_phrases(text):
     text = text.casefold().replace("ё", "е")
+    text = re.sub(r"https?://\S+|\S+@\S+", " ", text)
+    for phrase, replacement in LEX.get("phrases", []):
+        text = re.sub(r"(?<![а-яa-z0-9])" + re.escape(phrase) + r"(?![а-яa-z0-9])", replacement, text)
+    return text
+
+
+def normalize(text):
+    text = expand_phrases(text)
     text = re.sub(r"\bwi[- ]fi\b", "wifi", text)
     words = re.findall(r"(?<![a-zа-я0-9])[345]g(?![a-zа-я0-9])|[а-яa-z]+", text)
     result = []
@@ -41,6 +49,12 @@ def features(words):
     return set(words) | {"~" + a + ":" + b for a, b in zip(words, words[1:])}
 
 
+def candidate_intents(text):
+    present = set(normalize(text))
+    return {label for label, groups in ANCHORS.items()
+            if any(set(group) <= present for group in groups)}
+
+
 class SupportModel:
     def __init__(self, examples):
         # IDF fitted across training examples; no test examples participate.
@@ -56,11 +70,14 @@ class SupportModel:
 
     def predict(self, text):
         words = normalize(text)
-        present = set(words)
-        candidates = {label for label, groups in ANCHORS.items()
-                      if any(set(group) <= present for group in groups)}
+        candidates = candidate_intents(text)
         if not candidates:
             return None
+        # A specific subtype should not be hidden by its parent topic.
+        for specific, generic in (("sms_bank", "sms_receive"), ("imessage", "sms_send"),
+                                  ("app_specific_data", "app_error"), ("lost_sim", "sim_missing")):
+            if specific in candidates:
+                candidates.discard(generic)
         query = self.vector(features(words))
         if not query:
             return None

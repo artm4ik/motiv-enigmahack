@@ -39,5 +39,22 @@ class SemanticTests(unittest.TestCase):
             self.assertNotIn("иван",text)
             self.assertNotIn("activate",allowed)
 
+    def test_generic_model_cannot_override_specific_volte(self):
+        with patch.dict(os.environ, {"ML_SEMANTIC_ROUTING":"true"}), \
+             patch("app.classifier._fallback", return_value="settings") as model:
+            self.assertEqual(classify("Как включить VoLTE")["intent"], "volte")
+            self.assertEqual(model.call_count, 1)
+
+    def test_internet_not_confused_with_absence_of_signal(self):
+        with patch.dict(os.environ, {"ML_SEMANTIC_ROUTING":"true"}), \
+             patch("app.classifier._fallback", return_value="no_connection"):
+            self.assertEqual(classify("Не работает интернет")["intent"], "internet")
+
+    def test_semantic_disagreement_never_retries_with_write_allowlist(self):
+        with patch.dict(os.environ, {"ML_SEMANTIC_ROUTING":"true"}), \
+             patch("app.classifier._fallback", return_value="unclear") as model:
+            self.assertEqual(classify("телефон")["intent"], "unclear")
+            model.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()

@@ -10,9 +10,9 @@ import { isSupportIntent, supportReply } from '../src/support-knowledge.js';
 const catalog=JSON.parse(readFileSync(new URL('../src/support-knowledge.json',import.meta.url),'utf8'));
 
 test('expanded catalog is a closed read-only allowlist with public HTTPS sources',()=>{
-  assert.equal(Object.keys(catalog).length,30);
+  assert.equal(Object.keys(catalog).length,42);
   for(const intent of Object.keys(catalog)){
-    const answer=supportReply(intent),url=new URL(answer.link.url);
+    const answer=supportReply(intent),url=new URL(answer.sourceUrl);
     assert.equal(answer.type,'text');
     assert.equal(answer.intent,intent);
     assert.ok(answer.text.length>50);
@@ -21,7 +21,8 @@ test('expanded catalog is a closed read-only allowlist with public HTTPS sources
     assert.equal(url.username+url.password+url.hash,'');
     assert.equal(answer.offer,undefined);
     assert.equal(answer.payment,undefined);
-    assert.ok(answer.topics.includes('Позови оператора'));
+    assert.equal(answer.link,undefined);
+    assert.ok(!answer.topics || answer.topics.every(topic=>typeof topic==='string'));
   }
   for(const value of ['constructor','__proto__','activate','payment_link',{},null]){
     assert.equal(isSupportIntent(value),false);assert.equal(supportReply(value),null);
@@ -43,7 +44,7 @@ test('all new demo labels render public help without billing, action or handoff 
     const answer=await answerChat(db,'1','Технический вопрос');
     assert.deepEqual(answer,supportReply(intent));
   }
-  assert.equal(fetch.mock.callCount(),30);
+  assert.equal(fetch.mock.callCount(),Object.keys(catalog).length);
 });
 test('live FAQ only sends filtered vocabulary to ML and never calls stand or opens a ticket',async t=>{
   process.env.DATA_KEY=randomBytes(32).toString('base64');
@@ -67,7 +68,17 @@ test('live FAQ only sends filtered vocabulary to ML and never calls stand or ope
     assert.equal(session.offers.size,0);
     assert.equal(session.pending.size,0);
   }
-  assert.equal(fetch.mock.callCount(),30);
-  assert.equal(audits.length,60);
+  assert.equal(fetch.mock.callCount(),Object.keys(catalog).length);
+  assert.equal(audits.length,2*Object.keys(catalog).length);
   assert.ok(audits.every(([sql])=>sql.startsWith('INSERT INTO secure_audit')));
+});
+
+test('specific guidance is self-contained and optional next steps are not required',()=>{
+  const sms=supportReply('sms_receive'),volte=supportReply('volte');
+  assert.match(sms.text,/Android:/);assert.match(sms.text,/iPhone:/);assert.match(sms.text,/банк/);
+  assert.equal(sms.link,undefined);assert.equal(volte.topics,undefined);
+  assert.match(volte.text,/Голос и данные/);
+  assert.equal(classifyInput('инет не пашет'),'интернет не работает');
+  assert.equal(classifyInput('смски не прилетают'),'sms не приход');
+  assert.equal(classifyInput('бабки сняли'),'списали деньги');
 });

@@ -1,5 +1,5 @@
 import { createCipheriv, createHmac, randomBytes, randomUUID } from 'node:crypto';
-import { supportWord } from './support-knowledge.js';
+import { supportWord, expandSupportPhrases } from './support-knowledge.js';
 const sessions = new Map();
 const attempts = new Map();
 const accountLimits = new Map();
@@ -87,7 +87,7 @@ export function classifyInput(text) {
     [/^средств/iu, 'деньги'], [/^внес/iu, 'пополн'],
     [/^приш/iu, 'пришел'], [/^(сериал|кино)/iu, 'фильм'], [/^шутк/iu, 'анекдот'], [/^куда$/iu, 'куда'],
   ];
-  return (text.toLowerCase().replace(/\bwi[- ]fi\b/g, 'wifi').match(/(?<![а-яёa-z0-9])[345]g(?![а-яёa-z0-9])|[а-яёa-z]+/gu) || [])
+  return (expandSupportPhrases(text).replace(/\bwi[- ]fi\b/g, 'wifi').match(/(?<![а-яёa-z0-9])[345]g(?![а-яёa-z0-9])|[а-яёa-z]+/gu) || [])
     .map(word => {
       const known = forms.find(([pattern]) => pattern.test(word))?.[1] ?? stems.find(stem => word.startsWith(stem)) ?? word;
       return forms.some(([, canonical]) => canonical === known) || stems.includes(known) || vocabulary.has(known)

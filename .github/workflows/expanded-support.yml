@@ -30,7 +30,7 @@ jobs:
           docker compose up --build --wait --wait-timeout 120
           curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
-            --data '{"text":"Не приходят SMS"}' | jq -e '.intent == "sms_receive" and .link.url != null and .offer == null'
+            --data '{"text":"Не приходят SMS"}' | jq -e '.intent == "sms_receive" and .sourceUrl != null and .link == null and .offer == null and (.text | contains("Android:"))'
           curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
             --data '{"text":"Как настроить eSIM"}' | jq -e '.intent == "esim" and .offer == null'
