@@ -5,6 +5,7 @@ import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit, classifyInput } from './security.js';
 import { sendChat } from './chat-response.js';
 import { isSupportIntent, supportReply } from './support-knowledge.js';
+import { publicReply, wantsExpenseGraph, expenseReply } from './public-help.js';
 import { chatGuard, explicitHandoff } from './chat-guard.js';
 import { isServiceRequest, serviceFollowup, liveServiceRows, serviceConsultation } from './service-consultation.js';
 
@@ -80,6 +81,12 @@ function choose(text) {
 async function answer(db,s,text,progress) {
   const blocked=chatGuard(text);
   if(blocked)return blocked;
+  if(wantsExpenseGraph(text)){
+    progress('profile');
+    return expenseReply(normalizeCharges(await stand.profile(s.token)));
+  }
+  const publicAnswer=publicReply(text,{roamingContext:s.history.at(-1)?.intent==='roaming'});
+  if(publicAnswer)return publicAnswer;
   if(isServiceRequest(text)||(s.history.at(-1)?.intent==='activate'&&s.history.at(-1)?.type==='clarification'&&serviceFollowup(text))){
     progress('profile');
     return serviceConsultation(text,liveServiceRows(await stand.profile(s.token)));

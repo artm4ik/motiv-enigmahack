@@ -222,7 +222,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
       if (!retry) append([{ text: body, user: true }]);
       const answer = await request('/chat', {
         token: account.token,
-        data: { text: body, ...(mode==='demo' && messages.at(-1)?.type==='clarification' && messages.at(-1)?.intent==='activate' ? {awaitingService:true} : {}) },
+        data: { text: body, ...(mode==='demo' && messages.at(-1)?.type==='clarification' && messages.at(-1)?.intent==='activate' ? {awaitingService:true} : {}), ...(mode==='demo' && messages.at(-1)?.intent==='roaming' ? {awaitingRoaming:true} : {}) },
         onProgress: stage => {
           const label = chatStages.get(stage);
           if (label) setStatus(label);

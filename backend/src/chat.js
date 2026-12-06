@@ -2,6 +2,7 @@ import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { isSupportIntent, supportReply } from './support-knowledge.js';
 import { classifyInput } from './security.js';
+import { publicReply, wantsExpenseGraph, expenseReply } from './public-help.js';
 import { chatGuard, explicitHandoff } from './chat-guard.js';
 import { isServiceRequest, serviceFollowup, demoServiceRows, serviceConsultation } from './service-consultation.js';
 
@@ -59,9 +60,12 @@ function chooseService(text) {
   return null;
 }
 
-export async function answerChat(db, id, text, awaitingService=false) {
+export async function answerChat(db, id, text, awaitingService=false, awaitingRoaming=false) {
   const blocked=chatGuard(text);
   if(blocked)return blocked;
+  if(wantsExpenseGraph(text))return expenseReply(await getDemoCharges(db,id));
+  const publicAnswer=publicReply(text,{roamingContext:awaitingRoaming===true});
+  if(publicAnswer)return publicAnswer;
   if(/^(?:хочу\s+|как\s+|можно\s+)?пополн(?:ить|и|ите)\s+(?:мой\s+)?(?:баланс|счет|счёт)[?.! ]*$/iu.test(text))return {type:'text',intent:'payment_methods',text:'Выберите сумму на главной странице. Оплата демонстрационная: настоящие деньги не списываются.',demoTopup:{label:'Пополнить баланс'}};
   if(isServiceRequest(text)||(awaitingService===true&&serviceFollowup(text)))return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
   const intent = explicitHandoff(text) ? 'handoff' : await classify(text);
