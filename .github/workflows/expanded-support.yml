@@ -1,0 +1,42 @@
+name: Expanded telecom support
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Validate new learned routes and preserve legacy classifiers
+        run: |
+          python3 ml/validate_expanded.py
+          python3 ml/validate.py --review --require-all
+          python3 ml/validate.py --holdout --require-all
+      - name: Backend regression tests
+        run: node --test backend/test/*.test.js
+      - name: Check HTTP integration with actual ML and demo backend
+        env:
+          DEMO_MODE: 'true'
+        run: |
+          docker compose up --build --wait --wait-timeout 120
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
+            --data '{"text":"Не приходят SMS"}' | jq -e '.intent == "sms_receive" and .link.url != null and .offer == null'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
+            --data '{"text":"Как настроить eSIM"}' | jq -e '.intent == "esim" and .offer == null'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
+            --data '{"text":"Не работает интернет"}' | jq -e '.reason == "no_mobile_internet"'
+      - if: failure()
+        run: docker compose logs --no-color --tail 100
+      - if: always()
+        run: docker compose down --volumes
