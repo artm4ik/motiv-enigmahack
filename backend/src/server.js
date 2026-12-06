@@ -9,6 +9,7 @@ import { registerLive } from './live.js';
 import { initSecurity } from './security.js';
 import { StandError } from './billing/stand.js';
 import { sendApiError, sendChat } from './chat-response.js';
+import { withExplanation } from './support-agent.js';
 
 const demoMode = process.env.DEMO_MODE === 'true';
 if (!demoMode) initSecurity();
@@ -84,7 +85,7 @@ app.post('/api/chat', async (req, res) => {
       'INSERT INTO chat_events (subscriber_id, intent, result_type) VALUES ($1, $2, $3)',
       [req.subscriberId, result.intent, result.type],
     );
-    return result;
+    return withExplanation(result, progress);
   });
 });
 

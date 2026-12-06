@@ -23,6 +23,7 @@ jobs:
         run: node --test frontend/test/*.test.mjs
       - name: Check synthetic ML regression sets
         run: |
+          python3 -m unittest discover -s ml
           python3 ml/validate.py --review --require-all
           python3 ml/validate.py --holdout --require-all
       - run: docker compose up --build --wait --wait-timeout 120

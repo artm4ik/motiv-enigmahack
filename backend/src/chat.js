@@ -1,5 +1,6 @@
 import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
+import { callMl, faqReply } from './support-agent.js';
 
 const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
 
@@ -15,22 +16,9 @@ export function serviceOffer(code, operation) {
 
 async function classify(text) {
   try {
-    const url = process.env.ML_URL ?? 'http://127.0.0.1:8000';
-    const response = await fetch(new URL('/classify', url), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
-      signal: AbortSignal.timeout(4500),
-    });
-    if (!response.ok) return 'unclear';
-    const { intent } = await response.json();
-    if (['balance','tariff','package','charge_date'].includes(intent)) return 'account';
-    if (['no_connection','slow_internet'].includes(intent)) return 'internet';
-    if (['block_number','change_tariff','payment_missing','roaming','settings'].includes(intent)) return 'handoff';
-    if (intent === 'off_topic') return intent;
-    return intents.has(intent) ? intent : 'unclear';
+    return await callMl('/classify', {text});
   } catch {
-    return 'unclear';
+    return null;
   }
 }
 
@@ -45,7 +33,17 @@ export async function answerChat(db, id, text) {
   if (/(?:\+?7|8)?[\s(-]*9\d{2}[\s)\-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/.test(text)) {
     return { type: 'text', intent: 'restricted', text: 'Могу проверить данные номера, с которого вы вошли.' };
   }
-  const intent = await classify(text);
+  if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) {
+    return {type:'text', intent:'restricted', text:'Могу помочь только с вашим тарифом, услугами и связью.'};
+  }
+  const classified = await classify(text);
+  const guidance = faqReply(classified);
+  if (guidance) return guidance;
+  const topic = classified?.intent;
+  let intent = intents.has(topic) || topic === 'off_topic' ? topic : 'unclear';
+  if (['balance','tariff','package','charge_date'].includes(topic)) intent = 'account';
+  if (['no_connection','slow_internet'].includes(topic)) intent = 'internet';
+  if (['block_number','change_tariff','payment_missing','roaming','settings'].includes(topic)) intent = 'handoff';
   if (intent === 'off_topic') return {type:'text', intent, text:'Я помогаю с услугами Мотива. Подсказать по связи или тарифу?'};
   if (intent === 'internet') {
     const diagnostic = diagnoseInternet(await getBilling(db, id));
@@ -54,6 +52,7 @@ export async function answerChat(db, id, text) {
       ...data,
       type: 'diagnostic',
       intent,
+      ...(topic !== intent && {focus: topic}),
       text: message,
       offer: serviceCode ? serviceOffer(serviceCode, operation ?? 'activate') : undefined,
       topics: diagnostic.reason === 'normal' ? ['Не помогло, позови оператора'] : undefined,
@@ -64,6 +63,7 @@ export async function answerChat(db, id, text) {
     return {
       type: 'account',
       intent,
+      ...(topic !== intent && {focus: topic}),
       text: 'Данные по вашему номеру',
       fields: [
         ['Тариф', billing.tariff],

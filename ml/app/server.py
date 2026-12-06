@@ -4,6 +4,7 @@ from threading import BoundedSemaphore
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .classifier import classify
+from .support import explain
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -23,7 +24,7 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, {"error": "not_found"})
 
     def do_POST(self):
-        if self.path != "/classify":
+        if self.path not in ("/classify", "/explain"):
             self.reply(404, {"error": "not_found"})
             return
         try:
@@ -31,7 +32,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 8192:
                 raise ValueError
             payload = json.loads(self.rfile.read(length))
-            text = payload.get("text") if isinstance(payload, dict) else None
+            if not isinstance(payload, dict):
+                raise ValueError
+            if self.path == "/explain":
+                if set(payload) - {"scenario", "focus"} or not isinstance(payload.get("scenario"), str):
+                    raise ValueError
+                self.reply(200, {"explanation": explain(payload["scenario"], payload.get("focus"))})
+                return
+            text = payload.get("text")
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 1000:
                 raise ValueError
         except (ValueError, UnicodeError):

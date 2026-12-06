@@ -1,14 +1,7 @@
-import json
-import os
 import re
-import time
-from urllib.error import URLError
-from urllib.request import Request
-from urllib.parse import urlsplit
 
-
-from .gigachat import access_token
-from .transport import open_request
+from .gigachat import complete, provider_config
+from .support import FAQ, faq_intent
 
 
 RULES = (
@@ -36,38 +29,20 @@ MODEL_WORDS = set("деньги счет связь сеть скорость у
 
 
 def _fallback(text):
-    oauth = bool(os.getenv("GIGACHAT_CREDENTIALS"))
-    base = os.getenv("ML_BASE_URL") or ("https://api.giga.chat/v1" if oauth else "")
-    model = os.getenv("ML_MODEL") or ("GigaChat-2" if oauth else "")
-    if not base or not model or (oauth and base.rstrip("/") != "https://api.giga.chat/v1"):
-        return "unclear"
-    if os.getenv("ML_API_KEY") and urlsplit(base).scheme != "https":
-        return "unclear"
-    payload = {
-        "model": model,
-        "messages": [
-            {"role": "system", "content": "Верни ровно одну метку намерения из списка: " + ", ".join(sorted(INTENTS))},
-            {"role": "user", "content": text},
-        ],
-    }
-    headers = {"Content-Type": "application/json"}
-    deadline = time.monotonic() + 3
-    try:
-        api_key = access_token(deadline) if oauth else os.getenv("ML_API_KEY")
-        if api_key:
-            headers["Authorization"] = f"Bearer {api_key}"
-        request = Request(f"{base.rstrip('/')}/chat/completions",
-                          data=json.dumps(payload).encode(), headers=headers)
-        with open_request(request, timeout=max(0.01, deadline - time.monotonic())) as response:
-            data = json.loads(response.read(256 * 1024))
-        intent = data["choices"][0]["message"]["content"].strip().lower()
-        return intent if intent in INTENTS else "unclear"
-    except (URLError, TimeoutError, ValueError, KeyError, TypeError, IndexError, AttributeError):
-        return "unclear"
+    answer = complete(provider_config(), [
+        {"role": "system", "content": "Верни ровно одну метку намерения из списка: " + ", ".join(sorted(INTENTS))},
+        {"role": "user", "content": text},
+    ], max_tokens=22, temperature=0.1)
+    intent = answer.lower() if answer else "unclear"
+    return intent if intent in INTENTS else "unclear"
 
 
 def classify(text, previous=None):
     normalized = text.casefold().replace("ё", "е")
+    if re.match(r"^(как|где|что делать|куда обратиться|кто|порядок)\b", normalized):
+        topic = faq_intent(normalized)
+        if topic:
+            return {"intent": topic, "source": "examples", "guidance": FAQ[topic][0]}
     for intent, pattern in RULES:
         if re.search(pattern, normalized):
             return {"intent": intent, "source": "rules"}

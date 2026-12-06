@@ -65,6 +65,7 @@ services:
       PGUSER: motiv_app
       PGPASSWORD: ${DB_APP_PASSWORD:-motiv-app-local-only}
       ML_URL: http://ml:8000
+      GIGACHAT_AGENT_ENABLED: ${GIGACHAT_AGENT_ENABLED:-true}
     ports:
       - "127.0.0.1:3000:3000"
     depends_on:

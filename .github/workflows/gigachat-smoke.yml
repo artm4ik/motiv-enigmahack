@@ -1,0 +1,22 @@
+name: GigaChat live smoke
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: gigachat-smoke
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Classify and generate using synthetic input
+        working-directory: ml
+        env:
+          GIGACHAT_CREDENTIALS: ${{ secrets.GIGACHAT_CREDENTIALS }}
+          GIGACHAT_SCOPE: ${{ vars.GIGACHAT_SCOPE }}
+          ML_MODEL: ${{ vars.ML_MODEL }}
+        run: python3 -m app.smoke_gigachat

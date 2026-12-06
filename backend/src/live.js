@@ -4,6 +4,7 @@ import { buildOverview, normalizeCharges } from './billing/overview.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit, classifyInput } from './security.js';
 import { sendChat } from './chat-response.js';
+import { callMl, faqReply, withExplanation } from './support-agent.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
 const topics = ['Не работает интернет','Проверить баланс','Почему списали деньги?'];
@@ -56,12 +57,11 @@ async function classify(text, previousIntent) {
   const input = classifyInput(text);
   if (!input) return localRoute(text);
   try {
-    const response = await fetch(new URL('/classify', process.env.ML_URL || 'http://127.0.0.1:8000'), {
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:input, previous_intent:previousIntent}),
-      redirect:'error',signal:AbortSignal.timeout(4500)
-    });
-    if(!response.ok) return localRoute(text);
-    const {intent} = await response.json();
+    const data = await callMl('/classify', {text:input, previous_intent:previousIntent});
+    const guidance = faqReply(data);
+    if (guidance) return guidance;
+    const intent = data?.intent;
+    if (!intent) return localRoute(text);
     if (['block_number','change_tariff'].includes(intent)) return 'handoff';
     if (intent === 'unclear') return localRoute(text);
     return intents.has(intent) || intent === 'off_topic' ? intent : 'unclear';
@@ -80,6 +80,7 @@ async function answer(db,s,text,progress) {
   if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) return reply('restricted','Могу помочь только с вашим тарифом, услугами и связью.');
   progress('classifying');
   const intent = await classify(text, s.history.at(-1)?.intent);
+  if (typeof intent === 'object') return intent;
   if (intent === 'off_topic') return reply(intent,'Я помогаю с услугами Мотива. Подсказать по тарифу, связи или списаниям?');
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
   if(intent === 'handoff' || intent === 'payment_missing') {
@@ -224,7 +225,7 @@ export function registerLive(app,db) {
       s.history.push({intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
       if(s.history.length>8) s.history.shift();
       await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
-      return result;
+      return withExplanation(result, progress);
     });
   });
   app.post('/api/actions/start',async(req,res)=>{

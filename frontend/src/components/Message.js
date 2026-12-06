@@ -10,6 +10,7 @@ export default function Message({ entry, canAct, send, start, pay, openLink, che
   return (
     <View style={[styles.bubble, user && styles.user, type === 'welcome' && styles.welcome]}>
       {headings[type] && <Text style={ui.heading}>{headings[type]}</Text>}
+      {entry.explanation && entry.explanation !== text && <Text style={ui.body}>{entry.explanation}</Text>}
       <Text style={[ui.body, user && styles.userText]}>{text}</Text>
       {fields?.map(([label, value]) => (
         <View key={label} style={styles.field}>
