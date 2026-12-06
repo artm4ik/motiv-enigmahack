@@ -2,9 +2,10 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import express from 'express';
 import pg from 'pg';
-import { demoAccounts, recentCharges, serviceCatalog } from './billing/demo.js';
-import { answerChat, getBilling, serviceOffer } from './chat.js';
+import { demoAccounts, serviceCatalog } from './billing/demo.js';
+import { answerChat, getBilling, getDemoCharges, serviceOffer } from './chat.js';
 import { confirmChallenge, startChallenge } from './actions.js';
+import { quoteDemoPayment, confirmDemoPayment, DEMO_PAYMENT_LIMIT } from './demo-payments.js';
 import { registerLive } from './live.js';
 import { initSecurity } from './security.js';
 import { StandError } from './billing/stand.js';
@@ -63,7 +64,8 @@ app.get('/api/overview', async (req, res) => {
   const { tariff, balance, subscriptionFee, remainingGb, nextCharge, services } = await getBilling(db, req.subscriberId);
   res.json({
     tariff, balance, subscriptionFee, remainingGb, nextCharge,
-    charges: recentCharges,
+    paymentLimit: DEMO_PAYMENT_LIMIT,
+    charges: await getDemoCharges(db,req.subscriberId),
     services: Object.keys(serviceCatalog).map(key => {
       const code = Number(key);
       const active = services.includes(code);
@@ -86,6 +88,15 @@ app.post('/api/chat', async (req, res) => {
     );
     return result;
   });
+});
+
+app.post('/api/demo-payment/quote', async (req,res)=>{
+  const {status,...payload}=await quoteDemoPayment(db,req.subscriberId,req.body);
+  return res.status(status).json(payload);
+});
+app.post('/api/demo-payment/confirm', async (req,res)=>{
+  const {status,...payload}=await confirmDemoPayment(db,req.subscriberId,req.body);
+  return res.status(status).json(payload);
 });
 
 app.post('/api/actions/start', async (req, res) => {
