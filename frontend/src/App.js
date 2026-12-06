@@ -18,8 +18,8 @@ const tabs = [
 ];
 const welcome = {
   type: 'welcome',
-  text: 'Здравствуйте! Я помогу проверить интернет, разобраться в списаниях или управлять услугами.',
-  topics: ['Не работает интернет', 'Проверить баланс', 'Почему списали деньги?'],
+  text: 'Здравствуйте! Я помогу проверить интернет, разобраться в списаниях или узнать условия подключения услуг.',
+  topics: ['Не работает интернет', 'Проверить баланс', 'Почему списали деньги?', 'Хочу подключить услугу'],
 };
 const chatStages = new Map([
   ['classifying', 'Определяю тему обращения…'],
@@ -220,7 +220,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
       if (!retry) append([{ text: body, user: true }]);
       const answer = await request('/chat', {
         token: account.token,
-        data: { text: body },
+        data: { text: body, ...(mode==='demo' && messages.at(-1)?.type==='clarification' && messages.at(-1)?.intent==='activate' ? {awaitingService:true} : {}) },
         onProgress: stage => {
           const label = chatStages.get(stage);
           if (label) setStatus(label);

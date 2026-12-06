@@ -1,5 +1,9 @@
 import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
+import { isSupportIntent, supportReply } from './support-knowledge.js';
+import { classifyInput } from './security.js';
+import { chatGuard, explicitHandoff } from './chat-guard.js';
+import { isServiceRequest, serviceFollowup, demoServiceRows, serviceConsultation } from './service-consultation.js';
 
 const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
 
@@ -19,7 +23,8 @@ async function classify(text) {
     const response = await fetch(new URL('/classify', url), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text: classifyInput(text) || 'уточнить вопрос' }),
+      redirect:'error',
       signal: AbortSignal.timeout(4500),
     });
     if (!response.ok) return 'unclear';
@@ -27,7 +32,7 @@ async function classify(text) {
     if (['balance','tariff','package','charge_date'].includes(intent)) return 'account';
     if (['no_connection','slow_internet'].includes(intent)) return 'internet';
     if (['block_number','change_tariff','payment_missing','roaming','settings'].includes(intent)) return 'handoff';
-    if (intent === 'off_topic') return intent;
+    if (intent === 'off_topic' || isSupportIntent(intent)) return intent;
     return intents.has(intent) ? intent : 'unclear';
   } catch {
     return 'unclear';
@@ -41,11 +46,12 @@ function chooseService(text) {
   return null;
 }
 
-export async function answerChat(db, id, text) {
-  if (/(?:\+?7|8)?[\s(-]*9\d{2}[\s)\-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/.test(text)) {
-    return { type: 'text', intent: 'restricted', text: 'Могу проверить данные номера, с которого вы вошли.' };
-  }
-  const intent = await classify(text);
+export async function answerChat(db, id, text, awaitingService=false) {
+  const blocked=chatGuard(text);
+  if(blocked)return blocked;
+  if(isServiceRequest(text)||(awaitingService===true&&serviceFollowup(text)))return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
+  const intent = explicitHandoff(text) ? 'handoff' : await classify(text);
+  if (isSupportIntent(intent)) return supportReply(intent);
   if (intent === 'off_topic') return {type:'text', intent, text:'Я помогаю с услугами Мотива. Подсказать по связи или тарифу?'};
   if (intent === 'internet') {
     const diagnostic = diagnoseInternet(await getBilling(db, id));
@@ -82,7 +88,8 @@ export async function answerChat(db, id, text) {
       topics: ['Отключить пакет 3 ГБ', 'Попросить возврат'],
     };
   }
-  if (intent === 'activate' || intent === 'deactivate') {
+  if (intent === 'activate') return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
+  if (intent === 'deactivate') {
     const code = chooseService(text);
     if (code) {
       return { type: 'service', intent, text: 'Проверьте цену и условия услуги.', offer: serviceOffer(code, intent) };
@@ -90,6 +97,8 @@ export async function answerChat(db, id, text) {
     return { type: 'clarification', intent, text: 'Как называется услуга, которую вы хотите изменить?' };
   }
   if (intent === 'handoff') {
+    if(!explicitHandoff(text) && !/плат[её]ж не зачисл|не приш[её]л плат[её]ж/iu.test(text))
+      return {type:'text',intent:'unclear',text:'Могу передать вопрос оператору по вашему согласию.',topics:['Позови оператора']};
     return {
       type: 'handoff',
       intent,
