@@ -8,8 +8,15 @@ import { isServiceRequest, serviceFollowup, demoServiceRows, serviceConsultation
 const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
 
 export async function getBilling(db, id) {
-  const { rows } = await db.query('SELECT services FROM demo_services WHERE subscriber_id = $1', [id]);
-  return getDemoBilling(id, rows[0]?.services);
+  const { rows } = await db.query(
+    `SELECT services, (SELECT COALESCE(SUM(amount),0)::text FROM demo_payments
+      WHERE subscriber_id=$1 AND paid_at IS NOT NULL) AS topup
+      FROM (SELECT $1::text AS subscriber_id) AS account
+      LEFT JOIN demo_services USING (subscriber_id)`, [id]);
+  const billing=getDemoBilling(id, rows[0]?.services);
+  const credit=Number(rows[0]?.topup ?? 0);
+  if(!Number.isSafeInteger(credit)||credit<0||!Number.isSafeInteger(billing.balance+credit))throw new Error('Invalid demo balance');
+  return {...billing,balance:billing.balance+credit};
 }
 
 export function serviceOffer(code, operation) {
@@ -49,6 +56,7 @@ function chooseService(text) {
 export async function answerChat(db, id, text, awaitingService=false) {
   const blocked=chatGuard(text);
   if(blocked)return blocked;
+  if(/^(?:хочу\s+|как\s+|можно\s+)?пополн(?:ить|и|ите)\s+(?:мой\s+)?(?:баланс|счет|счёт)[?.! ]*$/iu.test(text))return {type:'text',intent:'payment_methods',text:'Выберите сумму на главной странице. Оплата демонстрационная: настоящие деньги не списываются.',demoTopup:{label:'Пополнить баланс'}};
   if(isServiceRequest(text)||(awaitingService===true&&serviceFollowup(text)))return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
   const intent = explicitHandoff(text) ? 'handoff' : await classify(text);
   if (isSupportIntent(intent)) return supportReply(intent);
@@ -61,6 +69,7 @@ export async function answerChat(db, id, text, awaitingService=false) {
       type: 'diagnostic',
       intent,
       text: message,
+      ...(Number.isSafeInteger(data.amount)&&data.amount>0&&data.amount<=1500000?{demoTopup:{label:'Пополнить на '+rubles(Math.max(100,data.amount)),amount:Math.max(100,data.amount)}}:{}),
       offer: serviceCode ? serviceOffer(serviceCode, operation ?? 'activate') : undefined,
       topics: diagnostic.reason === 'normal' ? ['Не помогло, позови оператора'] : undefined,
     };

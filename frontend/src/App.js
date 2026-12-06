@@ -171,6 +171,8 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
   const [retryText, setRetryText] = useState('');
   const [phone, setPhone] = useState(null);
   const [topup, setTopup] = useState('');
+  const [demoReceipt, setDemoReceipt] = useState(null);
+  const [topupNotice, setTopupNotice] = useState('');
   const inFlight = useRef(false);
   const overviewRequest = useRef(0);
   const scroll = useRef(null);
@@ -290,10 +292,35 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
       append([{text:result.message,link:{label:'Открыть страницу оплаты',url:result.url},receiptId:result.receiptId}]);
     });
   }
+  function openDemoTopup(offer) {
+    if(mode!=='demo'||challenge||inFlight.current)return;
+    setDemoReceipt(null);setTopupNotice('');setError('');
+    setTopup(Number.isSafeInteger(offer?.amount)?(offer.amount/100).toFixed(2).replace('.',','):'');
+    go('home');
+  }
+  function confirmDemo() {
+    if(mode!=='demo'||!demoReceipt||inFlight.current||challenge)return;
+    run('Зачисляю тестовое пополнение…',async()=>{
+      const result=await request('/demo-payment/confirm',{token:account.token,data:{receiptId:demoReceipt.receiptId,accepted:true}});
+      if(result.demo!==true||result.paymentStatus!=='paid')throw new Error('Демо-пополнение не подтверждено.');
+      setDemoReceipt(null);setTopup('');
+      setTopupNotice('Демо-пополнение зачислено: '+(result.amount/100).toFixed(2).replace('.',',')+' ₽. Реальные деньги не списаны.');
+      refresh();
+    });
+  }
   function quote() {
     const match=/^(\d+)(?:[.,](\d{1,2}))?$/.exec(topup.trim());
     const amount=match?Number(match[1])*100+Number((match[2]||'').padEnd(2,'0')):NaN;
     if(!Number.isSafeInteger(data?.paymentLimit)||!Number.isSafeInteger(amount)||amount<100||amount>1500000||amount>data.paymentLimit){setDataError('Введите корректную сумму в пределах доступного лимита.');return;}
+    if(mode==='demo'){
+      setTopupNotice('');setDataError('');
+      run('Готовлю демо-платёж…',async()=>{
+        const result=await request('/demo-payment/quote',{token:account.token,data:{amount}});
+        if(result.demo!==true||result.amount!==amount||!result.receiptId)throw new Error('Не удалось создать демо-платёж.');
+        setDemoReceipt(result);
+      });
+      return;
+    }
     go('chat');
     run('Проверяю сумму…',async()=>{
       const payment=await request('/payment/quote',{token:account.token,data:{amount}});
@@ -324,7 +351,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
             <ScrollView ref={scroll} style={styles.scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={ui.content}
               onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
               {messages.map((entry, index) => (
-                <Message key={index} entry={entry} canAct={!status && !challenge} send={send} start={start} pay={pay} openLink={openLink} checkPayment={checkPayment} />
+                <Message key={index} entry={entry} canAct={!status && !challenge} send={send} start={start} pay={pay} openDemoTopup={mode==='demo'?openDemoTopup:undefined} openLink={openLink} checkPayment={checkPayment} />
               ))}
               {status && <View style={ui.row}><ActivityIndicator color={color.orange} />
                 <Text accessibilityLiveRegion="polite" style={ui.muted}>{status}</Text></View>}
@@ -361,6 +388,24 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
         ) : (
           <ScrollView key={page} style={styles.scroll} contentContainerStyle={ui.content}>
             <Overview page={page} data={data} go={go} ask={send} start={start} disabled={Boolean(status||challenge)} />
+            {mode==='demo'&&page==='home'&&data&&<View style={ui.card}>
+              <Text style={ui.heading}>Пополнить баланс</Text>
+              <Text style={ui.muted}>Демонстрационная оплата · реальные деньги не списываются</Text>
+              {topupNotice&&<Text accessibilityLiveRegion="polite" style={ui.body}>{topupNotice}</Text>}
+              {demoReceipt?<View style={ui.card}>
+                <Text accessibilityRole="header" style={ui.heading}>Демо-оплата</Text>
+                <Text style={ui.body}>К зачислению: {(demoReceipt.amount/100).toFixed(2).replace('.',',')} ₽</Text>
+                <Text style={ui.muted}>Это заглушка платёжной страницы. Реквизиты карты не нужны. Нажмите «Оплатил», чтобы зачислить сумму на тестовый баланс.</Text>
+                <ActionButton label="Оплатил" onPress={confirmDemo} disabled={Boolean(status||challenge)} />
+                <ActionButton label="Отмена" secondary disabled={Boolean(status)} onPress={()=>{setDemoReceipt(null);setError('');}} />
+              </View>:<>
+                <TextInput accessibilityLabel="Сумма пополнения в рублях" keyboardType="decimal-pad" maxLength={8} value={topup} onChangeText={value=>{setTopup(value);setTopupNotice('');setError('');}} editable={!status&&!challenge} style={styles.input} placeholder="Сумма в ₽ (1–15 000)" placeholderTextColor={color.muted}/>
+                <View style={ui.row}>{[100,300,500].map(amount=><ActionButton key={amount} label={amount+' ₽'} secondary disabled={Boolean(status||challenge)} onPress={()=>{setTopup(String(amount));setTopupNotice('');setError('');}} />)}</View>
+                <ActionButton label="Пополнить" onPress={quote} disabled={Boolean(status||challenge)||!topup.trim()}/>
+              </>}
+              {status&&<Text accessibilityLiveRegion="polite" style={ui.muted}>{status}</Text>}
+              {error&&<Text accessibilityRole="alert" style={ui.error}>{error}</Text>}
+            </View>}
             {mode==='stand'&&page==='home'&&data?.proactive&&<View style={ui.card}><Text style={ui.muted}>{data.proactive}</Text><ActionButton label="Проверить баланс" onPress={()=>send('Проверить баланс')} secondary /></View>}
             {mode==='stand'&&page==='home'&&Number.isSafeInteger(data?.paymentLimit)&&data.paymentLimit>=100&&<View style={ui.card}>
               <Text style={ui.heading}>Пополнить баланс</Text>

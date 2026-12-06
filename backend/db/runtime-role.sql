@@ -28,3 +28,7 @@ GRANT INSERT (subject, event, result, payload) ON secure_audit TO motiv_app;
 GRANT SELECT, INSERT ON demo_services, service_challenges TO motiv_app;
 GRANT UPDATE (services) ON demo_services TO motiv_app;
 GRANT UPDATE (used_at, remaining_attempts) ON service_challenges TO motiv_app;
+
+REVOKE ALL ON demo_payments FROM motiv_app;
+GRANT SELECT, INSERT ON demo_payments TO motiv_app;
+GRANT UPDATE (paid_at) ON demo_payments TO motiv_app;
