@@ -5,6 +5,8 @@ import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit, classifyInput } from './security.js';
 import { sendChat } from './chat-response.js';
 import { isSupportIntent, supportReply } from './support-knowledge.js';
+import { chatGuard, explicitHandoff } from './chat-guard.js';
+import { isServiceRequest, liveServiceRows, serviceConsultation } from './service-consultation.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
 const topics = ['Не работает интернет','Проверить баланс','Почему списали деньги?'];
@@ -76,9 +78,12 @@ function choose(text) {
   return null;
 }
 async function answer(db,s,text,progress) {
-  // Conservatively reject phone-like requests rather than attempting to resolve another identity.
-  if (/(?:\d[\s()+.-]*){10,}/.test(text)) return reply('restricted','Могу проверять только номер, с которого вы вошли.');
-  if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) return reply('restricted','Могу помочь только с вашим тарифом, услугами и связью.');
+  const blocked=chatGuard(text);
+  if(blocked)return blocked;
+  if(isServiceRequest(text)){
+    progress('profile');
+    return serviceConsultation(text,liveServiceRows(await stand.profile(s.token)));
+  }
   progress('classifying');
   const intent = await classify(text, s.history.at(-1)?.intent);
   if (isSupportIntent(intent)) return supportReply(intent);
@@ -86,13 +91,15 @@ async function answer(db,s,text,progress) {
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
   if(intent === 'handoff' || intent === 'payment_missing') {
     const direct = localRoute(text);
-    if (direct !== 'handoff' && direct !== 'payment_missing') {
+    if (!explicitHandoff(text) && direct !== 'payment_missing') {
       return reply('unclear','Передать вопрос оператору?',{topics:operator});
     }
+    if(!accountActionAllowed(s,'handoff',5))return reply('restricted','Слишком много обращений к оператору. Попробуйте позже.');
     progress('handoff');
     const checked = [...new Set(s.history.flatMap(x=>x.checked || []))].slice(-12);
     const summary = s.history.map(x=>[x.text,...(x.fields||[]).map(([k,v])=>k+': '+v)].join('\n')).join('\n').slice(-3000) || 'Диагностика ещё не проводилась.';
-    const question = intent === 'payment_missing' ? 'Платёж не зачислен' : /возврат|верни|оспорить/iu.test(text) ? 'Спор о списании или запрос возврата' : /блокировк/iu.test(text) ? 'Блокировка номера' : /перенос номера/iu.test(text) ? 'Перенос номера' : /сменить тариф/iu.test(text) ? 'Смена тарифа' : 'Запрошен оператор';
+    const serviceContext=s.history.at(-1)?.intent==='activate';
+    const question = serviceContext ? 'Консультация и подключение услуги' : intent === 'payment_missing' ? 'Платёж не зачислен' : /возврат|верни|оспорить/iu.test(text) ? 'Спор о списании или запрос возврата' : /блокировк/iu.test(text) ? 'Блокировка номера' : /перенос номера/iu.test(text) ? 'Перенос номера' : /сменить тариф/iu.test(text) ? 'Смена тарифа' : 'Запрошен оператор';
     await audit(db,s,'handoff','requested',{intent,checked});
     const result = await stand.handoff(s.token,{summary,question,checked,intent});
     if(!result.ticket_id) throw new Error('No handoff ticket');
@@ -109,6 +116,7 @@ async function answer(db,s,text,progress) {
   }
   progress('profile');
   const p = await stand.profile(s.token);
+  if(intent === 'activate')return serviceConsultation(text,liveServiceRows(p));
   const b = stand.normalizeProfile(p);
   if (['internet','slow_internet','no_connection'].includes(intent)) {
     const d = diagnoseInternet(b);
@@ -155,7 +163,7 @@ async function answer(db,s,text,progress) {
     const paid=ops.find(x=>stand.allowedServices.has(x.serviceCode));
     return reply(intent,'Операции из детализации вашего номера',{type:'charges',fields,offer:paid?offer(s,p,paid.serviceCode,'deactivate'):undefined,topics:['Попросить возврат'],checked:['Детализация']});
   }
-  if(intent === 'activate' || intent === 'deactivate') {
+  if(intent === 'deactivate') {
     const code=choose(text);
     if(!code) return reply(intent,'Уточните название услуги.',{topics:operator});
     const o=offer(s,p,code,intent);

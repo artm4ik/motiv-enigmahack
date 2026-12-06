@@ -1,6 +1,8 @@
 import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { isSupportIntent, supportReply } from './support-knowledge.js';
+import { chatGuard, explicitHandoff } from './chat-guard.js';
+import { isServiceRequest, demoServiceRows, serviceConsultation } from './service-consultation.js';
 
 const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
 
@@ -43,9 +45,9 @@ function chooseService(text) {
 }
 
 export async function answerChat(db, id, text) {
-  if (/(?:\+?7|8)?[\s(-]*9\d{2}[\s)\-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}/.test(text)) {
-    return { type: 'text', intent: 'restricted', text: 'Могу проверить данные номера, с которого вы вошли.' };
-  }
+  const blocked=chatGuard(text);
+  if(blocked)return blocked;
+  if(isServiceRequest(text))return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
   const intent = await classify(text);
   if (isSupportIntent(intent)) return supportReply(intent);
   if (intent === 'off_topic') return {type:'text', intent, text:'Я помогаю с услугами Мотива. Подсказать по связи или тарифу?'};
@@ -84,7 +86,8 @@ export async function answerChat(db, id, text) {
       topics: ['Отключить пакет 3 ГБ', 'Попросить возврат'],
     };
   }
-  if (intent === 'activate' || intent === 'deactivate') {
+  if (intent === 'activate') return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
+  if (intent === 'deactivate') {
     const code = chooseService(text);
     if (code) {
       return { type: 'service', intent, text: 'Проверьте цену и условия услуги.', offer: serviceOffer(code, intent) };
@@ -92,6 +95,8 @@ export async function answerChat(db, id, text) {
     return { type: 'clarification', intent, text: 'Как называется услуга, которую вы хотите изменить?' };
   }
   if (intent === 'handoff') {
+    if(!explicitHandoff(text) && !/плат[её]ж не зачисл|не приш[её]л плат[её]ж/iu.test(text))
+      return {type:'text',intent:'unclear',text:'Могу передать вопрос оператору по вашему согласию.',topics:['Позови оператора']};
     return {
       type: 'handoff',
       intent,
