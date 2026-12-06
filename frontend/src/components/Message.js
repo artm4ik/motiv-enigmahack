@@ -25,7 +25,7 @@ export default function Message({ entry, canAct, send, start, pay, openDemoTopup
         </View>
       ))}
       {entry.expenseChart && <ExpenseChart chart={entry.expenseChart}/>}
-      {!user&&settings.readAloud&&<><ActionButton label="Озвучить ответ" secondary onPress={()=>{const spoken=[text,...(fields||[]).map(([k,v])=>k+': '+v),...(entry.expenseChart?.points||[]).map(p=>p.date+': '+p.amount/100+' рублей')].join('. ');setSpeechNotice(Platform.OS==='web'&&speakText(globalThis,spoken)?'':'Озвучивание недоступно. Используйте системный экранный диктор.');}}/>{speechNotice&&<Text accessibilityLiveRegion="polite" style={ui.muted}>{speechNotice}</Text>}</>}
+      {!user&&settings.readAloud&&<><ActionButton label="Озвучить ответ" secondary onPress={()=>{const spoken=[text,...(fields||[]).map(([k,v])=>k+': '+v),...(entry.expenseChart?.points||[]).map(p=>p.date+': '+p.amount/100+' рублей')].join('. ');try{setSpeechNotice(Platform.OS==='web'&&speakText(globalThis,spoken)?'':'Озвучивание недоступно. Используйте системный экранный диктор.');}catch{setSpeechNotice('Не удалось озвучить ответ. Используйте системный экранный диктор.');}}}/>{Platform.OS==='web'&&<ActionButton label="Остановить озвучивание" secondary onPress={()=>globalThis.speechSynthesis?.cancel()}/>}{speechNotice&&<Text accessibilityLiveRegion="polite" style={ui.muted}>{speechNotice}</Text>}</>}
       {offer && <ServiceOffer offer={offer} onAccept={start} disabled={!canAct} />}
       {entry.extraOffer && <ServiceOffer offer={entry.extraOffer} onAccept={start} disabled={!canAct} />}
       {entry.demoTopup && openDemoTopup && <ActionButton label={entry.demoTopup.label} onPress={()=>openDemoTopup(entry.demoTopup)} disabled={!canAct} />}
