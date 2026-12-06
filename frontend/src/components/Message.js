@@ -1,4 +1,8 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Text, useAccess } from '../accessibility';
+import { speakText } from '../speech';
+import ExpenseChart from './ExpenseChart';
 import ActionButton from './ActionButton';
 import { ServiceOffer } from './Overview';
 import { color, ui } from '../theme';
@@ -6,9 +10,12 @@ import { color, ui } from '../theme';
 const headings = { diagnostic: 'Диагностика интернета', charges: 'Списания', account: 'Ваш номер', handoff: 'Передача оператору' };
 
 export default function Message({ entry, canAct, send, start, pay, openDemoTopup, openLink, checkPayment }) {
+  const {settings}=useAccess();
+  const [speechNotice,setSpeechNotice]=useState('');
+  useEffect(()=>()=>{if(Platform.OS==='web')globalThis.speechSynthesis?.cancel();},[]);
   const { text, user, fields, topics, offer, type } = entry;
   return (
-    <View style={[styles.bubble, user && styles.user, type === 'welcome' && styles.welcome]}>
+    <View style={[styles.bubble, user && styles.user, type === 'welcome' && styles.welcome, settings.contrast&&{backgroundColor:'#000000',borderColor:'#FFFFFF',borderWidth:2}]}>
       {headings[type] && <Text style={ui.heading}>{headings[type]}</Text>}
       <Text style={[ui.body, user && styles.userText]}>{text}</Text>
       {fields?.map(([label, value]) => (
@@ -17,6 +24,8 @@ export default function Message({ entry, canAct, send, start, pay, openDemoTopup
           <Text style={ui.heading}>{value}</Text>
         </View>
       ))}
+      {entry.expenseChart && <ExpenseChart chart={entry.expenseChart}/>}
+      {!user&&settings.readAloud&&<><ActionButton label="Озвучить ответ" secondary onPress={()=>{const spoken=[text,...(fields||[]).map(([k,v])=>k+': '+v),...(entry.expenseChart?.points||[]).map(p=>p.date+': '+p.amount/100+' рублей')].join('. ');try{setSpeechNotice(Platform.OS==='web'&&speakText(globalThis,spoken)?'':'Озвучивание недоступно. Используйте системный экранный диктор.');}catch{setSpeechNotice('Не удалось озвучить ответ. Используйте системный экранный диктор.');}}}/>{Platform.OS==='web'&&<ActionButton label="Остановить озвучивание" secondary onPress={()=>globalThis.speechSynthesis?.cancel()}/>}{speechNotice&&<Text accessibilityLiveRegion="polite" style={ui.muted}>{speechNotice}</Text>}</>}
       {offer && <ServiceOffer offer={offer} onAccept={start} disabled={!canAct} />}
       {entry.extraOffer && <ServiceOffer offer={entry.extraOffer} onAccept={start} disabled={!canAct} />}
       {entry.demoTopup && openDemoTopup && <ActionButton label={entry.demoTopup.label} onPress={()=>openDemoTopup(entry.demoTopup)} disabled={!canAct} />}

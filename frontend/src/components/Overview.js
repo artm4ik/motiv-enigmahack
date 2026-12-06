@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Text, useAccess } from '../accessibility';
 import ActionButton from './ActionButton';
 import FeedbackPressable from './FeedbackPressable';
 import { color, ui } from '../theme';
@@ -28,12 +29,13 @@ export function ServiceOffer({ offer, onAccept, disabled }) {
 }
 
 export default function Overview({ page, data, go, ask, start, disabled }) {
+  const {settings}=useAccess();
   if (page === 'home') {
     return (
       <>
         <Text accessibilityRole="header" style={ui.title}>Моя связь</Text>
         {data && (
-          <View style={styles.hero}>
+          <View style={[styles.hero,settings.contrast&&{backgroundColor:'#FFC978'}]}>
             <Ionicons name="cellular-outline" size={158} color={color.onAccent} style={styles.signal} accessible={false} />
             <Text style={styles.caption}>Баланс</Text>
             <Text selectable style={styles.balance}>{money(data.balance)}</Text>
@@ -46,12 +48,12 @@ export default function Overview({ page, data, go, ask, start, disabled }) {
         )}
         {data && (
           <View style={styles.shortcuts}>
-            <FeedbackPressable accessibilityRole="button" onPress={() => go('plan')} style={[ui.card, styles.tile]}>
+            <FeedbackPressable accessibilityRole="button" onPress={() => go('plan')} style={[ui.card, styles.tile,settings.largeTargets&&{minHeight:96}]}>
               <Ionicons name="cellular-outline" size={23} color={color.orange} accessible={false} />
               <Text style={styles.metric}>{data.remainingGb} ГБ</Text>
               <Text style={ui.muted}>Остаток интернета</Text>
             </FeedbackPressable>
-            <FeedbackPressable accessibilityRole="button" onPress={() => go('services')} style={[ui.card, styles.tile]}>
+            <FeedbackPressable accessibilityRole="button" onPress={() => go('services')} style={[ui.card, styles.tile,settings.largeTargets&&{minHeight:96}]}>
               <Ionicons name="grid-outline" size={23} color={color.orange} accessible={false} />
               <Text style={styles.metric}>{data.activeServiceCount ?? data.services.filter(service => service.active).length}</Text>
               <Text style={ui.muted}>Активные услуги</Text>
@@ -151,6 +153,7 @@ export default function Overview({ page, data, go, ask, start, disabled }) {
               <Text style={ui.heading}>−{money(charge.amount)}</Text>
             </View>
           ))}
+          <ActionButton label="Показать график расходов" onPress={() => ask('Покажи график расходов')} disabled={disabled} />
           <ActionButton label="Объяснить списания" onPress={() => ask('Почему списали деньги?')} secondary />
         </View>
       )}

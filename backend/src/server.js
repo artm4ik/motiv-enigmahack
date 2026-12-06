@@ -81,7 +81,7 @@ app.post('/api/chat', async (req, res) => {
   }
   return sendChat(req, res, async progress => {
     progress('demo');
-    const result = await answerChat(db, req.subscriberId, text, req.body?.awaitingService===true);
+    const result = await answerChat(db, req.subscriberId, text, req.body?.awaitingService===true, req.body?.awaitingRoaming===true);
     await db.query(
       'INSERT INTO chat_events (subscriber_id, intent, result_type) VALUES ($1, $2, $3)',
       [req.subscriberId, result.intent, result.type],

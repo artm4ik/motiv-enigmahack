@@ -43,6 +43,15 @@ jobs:
           curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
             -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
             --data '{"text":"Подключите пакет без SMS"}' | jq -e '.intent == "restricted" and .offer == null'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
+            --data '{"text":"Как дела?"}' | jq -e '.intent == "off_topic" and (.text | contains("личные диалоги"))'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
+            --data '{"text":"Роуминг в Египте"}' | jq -e '.intent == "roaming" and (.fields | length) == 5 and .offer == null'
+          curl --fail --silent --show-error http://127.0.0.1:8080/api/chat \
+            -H 'Authorization: Bearer demo-6' -H 'Content-Type: application/json' \
+            --data '{"text":"Покажи график расходов"}' | jq -e '.expenseChart.total == 73000 and (.expenseChart.points | length) == 2'
       - if: failure()
         run: docker compose logs --no-color --tail 100
       - if: always()
