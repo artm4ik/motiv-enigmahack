@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, View } from 'react-native';
+import { Text } from '../accessibility';
 import ActionButton from './ActionButton';
 import FeedbackPressable from './FeedbackPressable';
 import { color, ui } from '../theme';
@@ -151,6 +152,7 @@ export default function Overview({ page, data, go, ask, start, disabled }) {
               <Text style={ui.heading}>−{money(charge.amount)}</Text>
             </View>
           ))}
+          <ActionButton label="Показать график расходов" onPress={() => ask('Покажи график расходов')} disabled={disabled} />
           <ActionButton label="Объяснить списания" onPress={() => ask('Почему списали деньги?')} secondary />
         </View>
       )}

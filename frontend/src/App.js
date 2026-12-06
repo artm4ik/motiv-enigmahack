@@ -1,8 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, ScrollView, StatusBar, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Linking, Platform, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-native-safe-area-context';
 import { request } from './api';
+import { AccessibilityProvider, Text, TextInput, useAccess } from './accessibility';
+import AccessPanel from './components/AccessPanel';
+import VoiceInput from './components/VoiceInput';
 import ActionButton from './components/ActionButton';
 import FeedbackPressable from './components/FeedbackPressable';
 import Message from './components/Message';
@@ -33,7 +36,7 @@ export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <SafeAreaView style={styles.safeArea}>
-        <SubscriberApp />
+        <AccessibilityProvider><SubscriberApp /></AccessibilityProvider>
       </SafeAreaView>
     </SafeAreaProvider>
   );
@@ -53,6 +56,8 @@ function SubscriberApp() {
   const loginBusy = useRef(false);
   const [history, setHistory] = useState({});
   const [page, setPage] = useState('home');
+  const [accessOpen,setAccessOpen]=useState(false);
+  const {settings}=useAccess();
 
   function acceptAccount(record) {
     if(!record?.token) throw new Error('Сессия не получена.');
@@ -116,13 +121,15 @@ function SubscriberApp() {
   return (
     <KeyboardAvoidingView style={styles.shell} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar barStyle="light-content" />
-      <View style={styles.screen}>
-        <View style={styles.header}>
+      <View style={[styles.screen,settings.contrast&&{backgroundColor:'#000000'}]}>
+        <View style={[styles.header,{flexWrap:'wrap'},settings.contrast&&{backgroundColor:'#000000',borderColor:'#FFFFFF'}]}>
           <Image accessibilityLabel="МОТИВ"
             source={require('../assets/motiv-logo.png')} style={styles.brandMark} />
+          <ActionButton label="Доступность" secondary expanded={accessOpen} onPress={()=>setAccessOpen(v=>!v)} />
           {account && mode==='stand' && <ActionButton label="Выйти" onPress={logout} secondary />}
           {account && mode!=='stand' && <ActionButton label={choose ? 'Закрыть' : account.label + '  ▾'} onPress={() => setChoose(value => !value)} expanded={choose} secondary />}
         </View>
+        {accessOpen&&<ScrollView style={{maxHeight:360}} contentContainerStyle={{padding:8}}><AccessPanel close={()=>setAccessOpen(false)}/></ScrollView>}
         {choose && mode!=='stand' && (
           <View style={styles.picker}>
             <Text style={ui.heading}>Тестовый абонент</Text>
@@ -161,6 +168,7 @@ function SubscriberApp() {
 }
 
 function Workspace({ account, mode, onExpired, page, go, messages, append }) {
+  const {settings}=useAccess();
   const [data, setData] = useState(null);
   const [dataError, setDataError] = useState('');
   const [text, setText] = useState('');
@@ -338,7 +346,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
 
   return (
     <>
-      <PageTransition page={page}>
+      <PageTransition page={page} forceReduceMotion={settings.reduceMotion}>
         {page === 'chat' ? (
           <>
             <View style={[styles.chatTitle, ui.between]}>
@@ -360,7 +368,7 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
                 {retryText && <ActionButton label="Повторить запрос" onPress={() => send(retryText, true)} secondary />}
               </View>}
             </ScrollView>
-            <View style={styles.composer}>
+            <View style={[styles.composer,settings.contrast&&{backgroundColor:'#000000',borderColor:'#FFFFFF'}]}>
               {challenge ? (
                 <>
                   <Text accessibilityRole="header" style={ui.heading}>Код для услуги «{challenge.offer.name}»</Text>
@@ -376,13 +384,14 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
                       onPress={cancel} />
                   </View>
                 </>
-              ) : (
+              ) : (<>
+                <VoiceInput disabled={Boolean(status)} onText={value=>setText(value)}/>
                 <View style={ui.row}>
                   <TextInput accessibilityLabel="Сообщение" maxLength={1000} value={text} onChangeText={setText}
                     placeholderTextColor={color.muted} placeholder="Напишите вопрос" style={[styles.input, styles.flex]} onSubmitEditing={() => send(text)} editable={!status} />
                   <ActionButton label="Отправить" onPress={() => send(text)} disabled={Boolean(status) || !text.trim()} />
                 </View>
-              )}
+              </>)}
             </View>
           </>
         ) : (
@@ -420,12 +429,12 @@ function Workspace({ account, mode, onExpired, page, go, messages, append }) {
           </ScrollView>
         )}
       </PageTransition>
-      <View accessibilityRole="tablist" accessibilityLabel="Разделы приложения" style={styles.nav}>
+      <View accessibilityRole="tablist" accessibilityLabel="Разделы приложения" style={[styles.nav,settings.largeText&&{flexWrap:'wrap'},settings.contrast&&{backgroundColor:'#000000',borderColor:'#FFFFFF'}]}>
         {tabs.map(([id, label, icon]) => (
           <FeedbackPressable key={id} accessibilityRole="tab" accessibilityLabel={label}
             accessibilityState={{ selected: page === id, disabled: Boolean(challenge || status) }}
             disabled={Boolean(challenge || status)} onPress={() => go(id)}
-            style={[styles.tab, page === id && styles.selected]}>
+            style={[styles.tab, settings.largeText&&{flexBasis:100}, settings.largeTargets&&{minHeight:64}, page === id && styles.selected]}>
             <Ionicons name={icon} size={21} color={page === id ? color.orange : color.muted} accessible={false} />
             <Text style={[styles.tabLabel, page === id && styles.selectedLabel]}>{label}</Text>
           </FeedbackPressable>

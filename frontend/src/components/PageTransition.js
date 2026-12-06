@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet } from 'react-native';
 
-export default function PageTransition({ page, children }) {
+export default function PageTransition({ page, children, forceReduceMotion=false }) {
   const [reduceMotion, setReduceMotion] = useState(true);
   const opacity = useRef(new Animated.Value(1)).current;
   const previousPage = useRef(page);
@@ -29,7 +29,7 @@ export default function PageTransition({ page, children }) {
   useLayoutEffect(() => {
     const changed = previousPage.current !== page;
     previousPage.current = page;
-    if (reduceMotion || !changed) {
+    if (forceReduceMotion || reduceMotion || !changed) {
       opacity.setValue(1);
       return;
     }
@@ -43,7 +43,7 @@ export default function PageTransition({ page, children }) {
     });
     transition.start();
     return () => transition.stop();
-  }, [page, opacity, reduceMotion]);
+  }, [page, opacity, reduceMotion, forceReduceMotion]);
 
   return <Animated.View testID="page-transition" style={[styles.page, { opacity }]}>{children}</Animated.View>;
 }

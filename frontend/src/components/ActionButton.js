@@ -1,8 +1,10 @@
-import { StyleSheet, Text } from 'react-native';
+import { StyleSheet } from 'react-native';
+import { Text, useAccess } from '../accessibility';
 import FeedbackPressable from './FeedbackPressable';
 import { color } from '../theme';
 
 export default function ActionButton({ label, onPress, disabled = false, secondary = false, selected = false, expanded }) {
+  const {settings}=useAccess();
   return (
     <FeedbackPressable
       accessibilityRole="button"
@@ -12,10 +14,12 @@ export default function ActionButton({ label, onPress, disabled = false, seconda
       style={[
         styles.button,
         secondary && !selected && styles.secondary,
+        settings.largeTargets&&{minHeight:64,minWidth:64,paddingHorizontal:18},
+        settings.contrast&&{backgroundColor:'#000000',borderColor:'#FFFFFF',borderWidth:2},
         disabled && styles.disabled,
       ]}
     >
-      <Text style={[styles.label, secondary && !selected && styles.secondaryLabel]}>{label}</Text>
+      <Text style={[styles.label, secondary && !selected && styles.secondaryLabel,settings.contrast&&{color:'#FFFFFF'}]}>{label}</Text>
     </FeedbackPressable>
   );
 }
