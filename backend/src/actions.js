@@ -13,6 +13,8 @@ export async function startChallenge(db, id, { code, operation, accepted } = {})
   if (billing.services.includes(code) === (operation === 'activate')) {
     return { status: 409, message: 'Услуга уже находится в запрошенном состоянии.' };
   }
+  if(operation==='activate'&&billing.balance<serviceCatalog[code].price)
+    return {status:400,message:'Недостаточно средств. Сначала пополните баланс.'};
   const challengeId = randomUUID();
   await db.query(
     `INSERT INTO service_challenges (challenge_id, subscriber_id, service_code, operation, expires_at)
@@ -53,7 +55,22 @@ export async function confirmChallenge(pool, id, { challengeId, smsCode } = {}) 
     const { operation, service_code: code } = challenge;
     const billing = await getBilling(db, id);
     const services = new Set(billing.services);
-    if (operation === 'activate') services.add(code);
+    if(services.has(code)===(operation==='activate')){
+      await db.query('UPDATE service_challenges SET used_at = now() WHERE challenge_id = $1',[challengeId]);
+      await db.query('COMMIT');
+      return {status:409,code:'challenge_closed',message:'Состояние услуги уже изменилось.'};
+    }
+    const price=serviceCatalog[code]?.price;
+    if(operation==='activate'){
+      if(!Number.isSafeInteger(price)||price<=0)throw new Error('Invalid demo price');
+      if(billing.balance<price){
+        await db.query('UPDATE service_challenges SET used_at = now() WHERE challenge_id = $1',[challengeId]);
+        await db.query('COMMIT');
+        return {status:400,code:'challenge_closed',message:'Недостаточно средств. Пополните баланс и повторите подключение.'};
+      }
+      await db.query('INSERT INTO demo_service_debits (challenge_id,subscriber_id,service_code,amount) VALUES ($1,$2,$3,$4)',[challengeId,id,code,price]);
+      services.add(code);
+    }
     else services.delete(code);
     await db.query(
       `INSERT INTO demo_services (subscriber_id, services) VALUES ($1, $2)
@@ -66,7 +83,7 @@ export async function confirmChallenge(pool, id, { challengeId, smsCode } = {}) 
       [id, operation, 'service_confirmed'],
     );
     await db.query('COMMIT');
-    return { message: operation === 'activate' ? 'Услуга подключена.' : 'Услуга отключена.' };
+    return { message: operation === 'activate' ? 'Услуга подключена. Демо-стоимость списана с тестового баланса.' : 'Услуга отключена.' };
   } catch (error) {
     await db.query('ROLLBACK');
     throw error;

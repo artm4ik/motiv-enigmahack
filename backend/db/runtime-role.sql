@@ -32,3 +32,6 @@ GRANT UPDATE (used_at, remaining_attempts) ON service_challenges TO motiv_app;
 REVOKE ALL ON demo_payments FROM motiv_app;
 GRANT SELECT, INSERT ON demo_payments TO motiv_app;
 GRANT UPDATE (paid_at) ON demo_payments TO motiv_app;
+
+REVOKE ALL ON demo_service_debits FROM motiv_app;
+GRANT SELECT, INSERT (challenge_id,subscriber_id,service_code,amount) ON demo_service_debits TO motiv_app;

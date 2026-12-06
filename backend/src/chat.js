@@ -10,15 +10,21 @@ const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactiva
 export async function getBilling(db, id) {
   const { rows } = await db.query(
     `SELECT services, (SELECT COALESCE(SUM(amount),0)::text FROM demo_payments
-      WHERE subscriber_id=$1 AND paid_at IS NOT NULL) AS topup
+      WHERE subscriber_id=$1 AND paid_at IS NOT NULL) AS topup,
+      (SELECT COALESCE(SUM(amount),0)::text FROM demo_service_debits WHERE subscriber_id=$1) AS debit
       FROM (SELECT $1::text AS subscriber_id) AS account
       LEFT JOIN demo_services USING (subscriber_id)`, [id]);
   const billing=getDemoBilling(id, rows[0]?.services);
   const credit=Number(rows[0]?.topup ?? 0);
-  if(!Number.isSafeInteger(credit)||credit<0||!Number.isSafeInteger(billing.balance+credit))throw new Error('Invalid demo balance');
-  return {...billing,balance:billing.balance+credit};
+  const debit=Number(rows[0]?.debit ?? 0);
+  if(!Number.isSafeInteger(credit)||credit<0||!Number.isSafeInteger(debit)||debit<0||!Number.isSafeInteger(billing.balance+credit-debit))throw new Error('Invalid demo balance');
+  return {...billing,balance:billing.balance+credit-debit};
 }
 
+export async function getDemoCharges(db,id) {
+  const {rows}=await db.query('SELECT challenge_id,service_code,amount,created_at FROM demo_service_debits WHERE subscriber_id=$1 ORDER BY created_at DESC LIMIT 20',[id]);
+  return [...rows.map(x=>({id:x.challenge_id,name:serviceCatalog[x.service_code]?.name??'Услуга',serviceCode:x.service_code,amount:x.amount,date:new Date(x.created_at).toISOString()})),...recentCharges];
+}
 export function serviceOffer(code, operation) {
   const service = serviceCatalog[code];
   return { code, operation, name: service.name, price: rubles(service.price), terms: service.terms };
@@ -93,7 +99,7 @@ export async function answerChat(db, id, text, awaitingService=false) {
       type: 'charges',
       intent,
       text: 'Последние операции по вашему номеру',
-      fields: recentCharges.map(charge => [`${charge.date} · ${charge.name}`, rubles(charge.amount)]),
+      fields: (await getDemoCharges(db,id)).map(charge => [`${charge.date} · ${charge.name}`, rubles(charge.amount)]),
       topics: ['Отключить пакет 3 ГБ', 'Попросить возврат'],
     };
   }

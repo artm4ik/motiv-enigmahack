@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import express from 'express';
 import pg from 'pg';
-import { demoAccounts, recentCharges, serviceCatalog } from './billing/demo.js';
-import { answerChat, getBilling, serviceOffer } from './chat.js';
+import { demoAccounts, serviceCatalog } from './billing/demo.js';
+import { answerChat, getBilling, getDemoCharges, serviceOffer } from './chat.js';
 import { confirmChallenge, startChallenge } from './actions.js';
 import { quoteDemoPayment, confirmDemoPayment, DEMO_PAYMENT_LIMIT } from './demo-payments.js';
 import { registerLive } from './live.js';
@@ -65,7 +65,7 @@ app.get('/api/overview', async (req, res) => {
   res.json({
     tariff, balance, subscriptionFee, remainingGb, nextCharge,
     paymentLimit: DEMO_PAYMENT_LIMIT,
-    charges: recentCharges,
+    charges: await getDemoCharges(db,req.subscriberId),
     services: Object.keys(serviceCatalog).map(key => {
       const code = Number(key);
       const active = services.includes(code);
