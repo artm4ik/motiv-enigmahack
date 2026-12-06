@@ -6,7 +6,7 @@ import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountAction
 import { sendChat } from './chat-response.js';
 import { isSupportIntent, supportReply } from './support-knowledge.js';
 import { chatGuard, explicitHandoff } from './chat-guard.js';
-import { isServiceRequest, liveServiceRows, serviceConsultation } from './service-consultation.js';
+import { isServiceRequest, serviceFollowup, liveServiceRows, serviceConsultation } from './service-consultation.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
 const topics = ['Не работает интернет','Проверить баланс','Почему списали деньги?'];
@@ -80,12 +80,12 @@ function choose(text) {
 async function answer(db,s,text,progress) {
   const blocked=chatGuard(text);
   if(blocked)return blocked;
-  if(isServiceRequest(text)){
+  if(isServiceRequest(text)||(s.history.at(-1)?.intent==='activate'&&s.history.at(-1)?.type==='clarification'&&serviceFollowup(text))){
     progress('profile');
     return serviceConsultation(text,liveServiceRows(await stand.profile(s.token)));
   }
   progress('classifying');
-  const intent = await classify(text, s.history.at(-1)?.intent);
+  const intent = explicitHandoff(text) ? 'handoff' : await classify(text, s.history.at(-1)?.intent);
   if (isSupportIntent(intent)) return supportReply(intent);
   if (intent === 'off_topic') return reply(intent,'Я помогаю с услугами Мотива. Подсказать по тарифу, связи или списаниям?');
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
@@ -231,7 +231,7 @@ export function registerLive(app,db) {
       try { result=await answer(db,s,text,progress); }
       catch(e) { await audit(db,s,'chat','failed',{standCode:e instanceof stand.StandError?e.code:null,durationMs:Math.round(performance.now()-start)}); throw e; }
       // Keep only assistant output for the operator; never keep raw user text.
-      s.history.push({intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
+      s.history.push({type:result.type,intent:result.intent,text:result.text,checked:result.checked,fields:result.fields});
       if(s.history.length>8) s.history.shift();
       await audit(db,s,'chat','completed',{intent:result.intent,reason:result.reason,durationMs:Math.round(performance.now()-start)});
       return result;

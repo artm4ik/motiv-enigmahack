@@ -6,7 +6,7 @@ import { normalizeRequest } from './chat-guard.js';
 const categories = [
   {id:'limited',codes:[2027],pattern:/доступн.{0,10}интернет/iu, name:'Доступный интернет',about:'Режим ограниченного доступа. Перечень доступных ресурсов и условия зависят от действующей услуги.'},
   {id:'restart',codes:[1249],pattern:/перезагруз.{0,18}тариф|обновить пакет тарифа/iu,name:'Перезагрузка тарифа',about:'Досрочное обновление пакетов по условиям тарифа. Стоимость, остатки и дата следующего списания могут измениться.'},
-  {id:'data',codes:[1740,3003],pattern:/\b3\s*(?:гб|gb)|пакет.{0,20}(?:интернет|гигабайт|трафик)|дополнител.{0,15}(?:интернет|трафик)|добав.{0,15}гигабайт/iu,name:'Дополнительный интернет-пакет',about:'Дополнительный объём мобильного трафика. Размер, срок действия, цена и порядок расходования зависят от конкретного пакета.'},
+  {id:'data',codes:[1740,3003],pattern:/\b\d+\s*(?:гб|gb)|пакет.{0,20}(?:интернет|гигабайт|трафик|гб|gb)|дополнител.{0,15}(?:интернет|трафик)|добав.{0,15}гигабайт/iu,name:'Дополнительный интернет-пакет',about:'Дополнительный объём мобильного трафика. Размер, срок действия, цена и порядок расходования зависят от конкретного пакета.'},
   {id:'mobile',codes:[1244],pattern:/мобильн.{0,12}интернет|(?:подключ|включ|активир).{0,15}интернет/iu,name:'Мобильный интернет',about:'Доступ к мобильной передаче данных в рамках тарифа; требуются подходящее устройство, покрытие и доступный трафик.'},
   {id:'esim',codes:[],pattern:/esim|е-?сим|электронн.{0,10}сим/iu,name:'eSIM',about:'Цифровой профиль SIM для совместимого телефона. Нужны поддержка оператора и устройства и выдача профиля после проверки владельца.'},
   {id:'volte',codes:[],pattern:/volte|волте|вольте/iu,name:'VoLTE',about:'Голосовые вызовы через LTE; требуется совместимость сети, SIM и телефона.'},
@@ -19,11 +19,11 @@ const categories = [
   {id:'sms',codes:[],pattern:/пакет.{0,12}(?:sms|смс)|(?:sms|смс).{0,12}пакет/iu,name:'Пакет SMS',about:'Пакет обычных SMS. Количество, срок, направления и цена зависят от предложения.'},
   {id:'minutes',codes:[],pattern:/пакет.{0,12}минут|дополнител.{0,12}минут/iu,name:'Пакет минут',about:'Дополнительные минуты звонков; направления и срок действия определяются условиями тарифа.'}
 ];
-const action = /подключ|активир|добав(?:ь|ить|ьте)|заказать|оформить|перезагруз|купить|(?:хочу|нужен|нужна|нужно).{0,30}(?:услуг|пакет|роуминг|esim|е-?сим|volte|антиспам|переадрес)|(?:сколько стоит|условия|стоимость).{0,25}(?:подключ|услуг|пакет)/iu;
+const action = /подключ(?:ить|и|ите|ать|ай|аем)(?![а-я])|активир(?:овать|уй|уйте)|добав(?:ь|ить|ьте)|заказать|оформить|перезагруз(?:ить|и|ите)|купить|(?:хочу|нужен|нужна|нужно).{0,30}(?:услуг|пакет|роуминг|esim|е-?сим|volte|антиспам|переадрес)|(?:сколько стоит|условия|стоимость).{0,25}(?:подключ|услуг|пакет)/iu;
 
 export function isServiceRequest(text) {
   const t=normalizeRequest(text);
-  if(/(?:отключ|убрать|отмен|деактивир).{0,35}(?:услуг|пакет|интернет|подписк)|не\s+(?:хочу|надо|нужно)\s+подключ|не\s+(?:подключается|активируется)|не могу подключить|не работает.{0,25}подключ|(?:мобильн.{0,10}|сотов.{0,10})данн|(?:настроить|подключить).{0,12}(?:wifi|wi-fi|вайфай)/iu.test(t))return false;
+  if(/(?:отключ|убрать|отмен|деактивир).{0,35}(?:услуг|пакет|интернет|подписк)|не\s+(?:хочу|надо|нужно)\s+подключ|не\s+(?:подключается|активируется)|не могу подключить|не получается подключить|не работает.{0,25}подключ|подключени.{0,25}(?:не работает|нестабиль|пропада|обрыв)|(?:мобильн.{0,10}|сотов.{0,10})данн|(?:настроить|подключить).{0,12}(?:wifi|wi-fi|вайфай)/iu.test(t))return false;
   return action.test(t) && !/как.{0,15}подключить.{0,20}(?:к сети|ноутбук|телефон к|роутер к)/iu.test(t);
 }
 const safeText = (value,max=500) => typeof value==='string' ? value.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,max) : '';
@@ -51,6 +51,14 @@ export function liveServiceRows(profile) {
   return rows;
 }
 
+export function serviceFollowup(text) {
+  const t=normalizeRequest(text);
+  // Only short, recognizable service descriptions; unrelated questions
+  // continue through normal routing. This context grants no action rights.
+  return t.length<=100 && !/не работает|почему|сколько осталось|остаток|баланс|списали|не приход|не хочу|отключ|позови|оператор/iu.test(t)
+    && categories.some(c=>c.pattern.test(t));
+}
+
 export function serviceConsultation(text, rows, demo=false) {
   const t=normalizeRequest(text);
   let category=categories.find(c=>c.pattern.test(t));
@@ -58,8 +66,10 @@ export function serviceConsultation(text, rows, demo=false) {
   // Prefer the longest explicitly named service. Never pick an arbitrary package
   // on a generic request; multiple equally specific matches require clarification.
   if(matches.length>1) {
-    const longest=Math.max(...matches.map(x=>nameKey(x.name).length));
-    matches=matches.filter(x=>nameKey(x.name).length===longest);
+    matches=matches.filter(x=>!matches.some(y=>x!==y && nameKey(y.name)!==nameKey(x.name) && (' '+nameKey(y.name)+' ').includes(' '+nameKey(x.name)+' ')));
+  }
+  if(matches.length>1){
+    return {type:'clarification',intent:'activate',text:'Вы указали несколько услуг. Уточните, какую из них обсудим первой. Я ничего не подключал.',topics:['Позови оператора']};
   }
   if(!matches.length && category && Array.isArray(rows)){
     // Only the known 3 GB alias maps to the specific 3 GB service.

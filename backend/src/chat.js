@@ -1,8 +1,9 @@
 import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { isSupportIntent, supportReply } from './support-knowledge.js';
+import { classifyInput } from './security.js';
 import { chatGuard, explicitHandoff } from './chat-guard.js';
-import { isServiceRequest, demoServiceRows, serviceConsultation } from './service-consultation.js';
+import { isServiceRequest, serviceFollowup, demoServiceRows, serviceConsultation } from './service-consultation.js';
 
 const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
 
@@ -22,7 +23,8 @@ async function classify(text) {
     const response = await fetch(new URL('/classify', url), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text: classifyInput(text) || 'уточнить вопрос' }),
+      redirect:'error',
       signal: AbortSignal.timeout(4500),
     });
     if (!response.ok) return 'unclear';
@@ -44,11 +46,11 @@ function chooseService(text) {
   return null;
 }
 
-export async function answerChat(db, id, text) {
+export async function answerChat(db, id, text, awaitingService=false) {
   const blocked=chatGuard(text);
   if(blocked)return blocked;
-  if(isServiceRequest(text))return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
-  const intent = await classify(text);
+  if(isServiceRequest(text)||(awaitingService===true&&serviceFollowup(text)))return serviceConsultation(text,demoServiceRows(await getBilling(db,id)),true);
+  const intent = explicitHandoff(text) ? 'handoff' : await classify(text);
   if (isSupportIntent(intent)) return supportReply(intent);
   if (intent === 'off_topic') return {type:'text', intent, text:'Я помогаю с услугами Мотива. Подсказать по связи или тарифу?'};
   if (intent === 'internet') {
