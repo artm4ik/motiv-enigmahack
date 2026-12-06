@@ -73,6 +73,8 @@ jobs:
             -H 'Authorization: Bearer demo-5' -H 'Content-Type: application/json' \
             --data '{"text":"Не работает интернет"}' |
             jq -e '.reason == "negative_balance" and .amount == 4635'
+      - name: Verify demo credits and debits over HTTP
+        run: node backend/test/demo-payment.integration.mjs
       - name: Check ML through the internal network
         run: |
           docker compose exec -T backend node --input-type=module <<'JS'
