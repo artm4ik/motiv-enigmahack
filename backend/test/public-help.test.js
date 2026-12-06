@@ -21,7 +21,8 @@ test('roaming reference returns scoped facts, known tariffs and no invented unkn
   result=publicReply('Роуминг в Абхазии');assert.equal(result.fields[1][1],'15 ₽/мин');assert.match(result.text,/другую цену/);
   result=publicReply('Роуминг по России');assert.equal(result.fields.find(([k])=>k==='1 ГБ по РФ')[1],'185 ₽');
   result=publicReply('Роуминг в Турции');assert.equal(result.type,'clarification');assert.equal(result.fields,undefined);
-  result=publicReply('Какие тарифы Мотив?');assert.match(result.text,/Свой тариф/);
+  result=publicReply('Какие тарифы Мотив?');assert.match(result.text,/Свой тариф/);assert.match(result.fields[0][1],/1 200/);
+  result=publicReply('Сколько стоит Свой тариф Вся Россия?');assert.equal(result.intent,'tariff');assert.equal(result.fields[2][1],'1 200 ₽ / 30 суток');
   result=publicReply('Сколько стоит Выгодная Россия');assert.match(result.fields[1][1],/1,90/);
   assert.equal(publicReply('Подключи роуминг'),null);
   assert.equal(publicReply('Не работает интернет в роуминге'),null);

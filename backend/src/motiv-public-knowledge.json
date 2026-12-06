@@ -105,5 +105,15 @@
       "price": "180 ₽/месяц",
       "conditions": "На совместимых тарифах, остаток сгорает."
     }
-  ]
+  ],
+  "tariffExamples": [
+    {
+      "name": "Свой тариф Вся Россия",
+      "price": "1 200 ₽ / 30 суток",
+      "included": "350 минут, 15 ГБ, без пакета SMS",
+      "url": "https://mp.motivtelecom.ru/v1/my_tariff_pdf?abon=1200&abon_discount=1200&data=15&home_region_checked=0&ivi=0&min=350&region=100&sms=0&social=0&voice=0&yt=0",
+      "note": "Пример конфигурации из опубликованного PDF, не гарантия доступности или цены при новом подключении."
+    }
+  ],
+  "constructor": "https://svoi.motivtelecom.ru/"
 }

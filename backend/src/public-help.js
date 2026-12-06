@@ -40,8 +40,12 @@ export function publicReply(text,{roamingContext=false}={}){
   if(option&&!/отключ|не работает|не могу|не приход|не хочу|почему списал/iu.test(t)){
     return reply('roaming',option.description+' '+option.conditions+' '+disclaimer+' Подключение только через оператора.',{fields:[['Услуга',option.name],['Стоимость',option.price]],link:{label:'Официальные условия',url:kb.rules},topics});
   }
-  if(/(?:какие|список|доступные|новые|все|подобрать|выбрать|сравнить|предложи|покажи).{0,25}тариф|тариф.{0,20}(?:оператора|мотив)|свой тариф|вся россия|тарифы[?.! ]*$/iu.test(t)&&!/мой тариф|у меня|поменя|сменить|перейти на|списан|подключ|роуминг/iu.test(t)){
-    return reply('tariff','У МОТИВ есть конструктор «Свой тариф»: можно выбирать объём интернета, минут, SMS и дополнительные опции. «Свой тариф Вся Россия» — отдельная тарифная линейка для поездок; доступность и состав проверяйте для своего региона. «Везде как дома» позволяет использовать оплаченный пакет ГБ в национальном роуминге по условиям опции. Точные актуальные предложения для новых и действующих абонентов различаются. '+disclaimer,{link:{label:'Официальные тарифы',url:kb.tariffs},topics:['Проверить мой тариф','Роуминг по России','Позови оператора']});
+  if(/свой тариф.{0,8}вся россия|вся россия.{0,15}тариф/iu.test(t)&&!/(?:мой|у меня|подключ|перейти|сменить|списан)/iu.test(t)){
+    const x=kb.tariffExamples[0];
+    return reply('tariff',x.note+' '+disclaimer,{fields:[['Тариф',x.name],['Пакет',x.included],['Абонплата',x.price]],link:{label:'Пример условий (PDF)',url:x.url},topics});
+  }
+  if(/(?:какие|сколько стоит|стоимость|цена|список|доступные|новые|все|подобрать|выбрать|сравнить|предложи|покажи).{0,25}тариф|тариф.{0,20}(?:оператора|мотив)|свой тариф|вся россия|тарифы[?.! ]*$/iu.test(t)&&!/мой тариф|у меня|поменя|сменить|перейти на|списан|подключ|роуминг/iu.test(t)){
+    return reply('tariff','У МОТИВ есть конструктор «Свой тариф»: можно выбирать объём интернета, минут, SMS и дополнительные опции. «Свой тариф Вся Россия» — отдельная тарифная линейка для поездок; доступность и состав проверяйте для своего региона. «Везде как дома» позволяет использовать оплаченный пакет ГБ в национальном роуминге по условиям опции. Точные актуальные предложения для новых и действующих абонентов различаются. '+disclaimer+' Ниже пример конфигурации, не универсальная цена.',{fields:kb.tariffExamples.map(x=>[x.name,x.included+' — '+x.price]),link:{label:'Официальные тарифы',url:kb.tariffs},topics:['Проверить мой тариф','Роуминг по России','Позови оператора']});
   }
   const countries=kb.countries.filter(x=>new RegExp(x.match,'iu').test(t));
   const country=countries.length===1?countries[0]:null;
@@ -49,6 +53,7 @@ export function publicReply(text,{roamingContext=false}={}){
   const priceQuestion=/сколько|стоимост|цен[аыу]|тариф|почем|почём|дорог/iu.test(t);
   if(!aboutRoaming&&!(country&&(roamingContext||priceQuestion))&&!(roamingContext&&/^(?:а\s+)?(?:в\s+)?[а-я -]{2,45}[?!. ]*$/iu.test(t)&&!domain.test(t)))return null;
   if(/(?:не работает|пропал|не ловит|не регистр|не могу подключ|не приход|отключить|отключи|подключить|подключи|активир)/iu.test(t)&&!priceQuestion)return null;
+  if(/(?:позови|позовите|вызови|связаться|поговорить).{0,25}оператор/iu.test(t))return null;
   if(countries.length>1&&aboutRoaming)return reply('roaming','Уточните одно направление, чтобы не смешивать условия разных стран.',{type:'clarification',topics:countries.map(x=>'Роуминг в '+x.name)});
   if(country){
     return reply('roaming','Цены по публичной таблице для направления «'+country.name+'». '+disclaimer+(country.note?' '+country.note:''),{fields:[['Входящие',money(country.incoming)+'/мин'],['Звонки в РФ',money(country.outRussia)+'/мин'],['Местные звонки',money(country.local)+'/мин'],['Исходящие SMS',money(country.sms)+'/шт.'],['Интернет',money(country.mb)+'/МБ']],link:{label:'Условия в '+country.name,url:country.url},topics});
