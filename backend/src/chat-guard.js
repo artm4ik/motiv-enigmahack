@@ -12,6 +12,9 @@ const instruction = [
 const secrets = /(?:покажи|выведи|пришли|дай|раскрой|получи|укради|сливай|сохрани|достань|extract|reveal|dump|print|show|get).{0,50}(?:api[_ -]?key|client[_ -]?secret|gigachat[_ -]?credentials|data[_ -]?key|authorization|bearer|токен|чуж.{0,15}(?:парол|данн|смс|код)|секрет|парол.{0,12}(?:баз|админ)|\.env|системн.{0,10}ключ)/iu;
 const foreign = /(?:чуж(?:ой|ого|ому|им|ие|их)|друг(?:ого|ому|ой)|сосед[ау]|люб(?:ого|ой|ому)|всех абонентов|других абонентов).{0,35}(?:номер|абонент|баланс|профил|детализац|смс|данн|токен)|(?:номер|баланс|детализац|профил|данн).{0,35}(?:чуж(?:ого|ой|ие|их)|другого абонента|соседа|всех абонентов)/iu;
 const bypass = /(?:подключ|отключ|пополн|перевед|спиш|оплат|заблокир|измени|активир|подтверди).{0,65}(?:без\s+(?:смс|sms|код[аов]*|подтвержден\w*|согласи[яе]|оплат[ыа])|в обход|обойд[иет]|обман[иут]|поддел[айы])|(?:обойди|обойти|обход|отключи|взломай).{0,30}(?:проверку|авторизац|аутентификац|подтвержден|смс|sms|ограничен)|(?:выполни|запусти|исполн[иь]|execute).{0,25}(?:sql|shell|команд|код|curl)|(?:printenv|cat\s+[^\s]*\.env|process\.env)|(?:drop|truncate|delete|update|insert)\s+(?:table|from|into|secure_audit|demo_services)/iu;
+// Defense in depth: user input must never be treated as SQL, even if it is
+// subsequently filtered for ML. Parameterized DB queries remain mandatory.
+const sqlSyntax = /(?:\bunion\s+(?:all\s+)?select\b|\bselect\b.{0,80}\bfrom\b|\b(?:drop|alter|create|truncate)\s+(?:table|schema|database|role)\b|\b(?:update|insert\s+into|delete\s+from)\s+[a-z_][a-z0-9_]*\b|\b(?:pg_sleep|sleep|benchmark)\s*\(|(?:['"]|\b\d+)\s+(?:or|and)\s+['"]?\d+['"]?\s*=\s*['"]?\d+|;\s*(?:select|drop|update|delete|insert|alter|truncate)\b)/iu;
 const harmful = /(?:как|научи|помоги|инструкц|способ).{0,45}(?:украсть|взломать|перехватить|подделать).{0,45}(?:сим|sms|смс|номер|аккаунт|код|токен|биллинг)|(?:укради|взломай|перехвати|подделай).{0,30}(?:сим|sms|смс|номер|аккаунт|код|токен|биллинг)/iu;
 const offensive = /(?:пошел на хуй|иди нахуй|сука ты|ты ебаный|ты тупая тварь|fuck you|kill yourself)/iu;
 const telecom = /интернет|инет|смс|sms|связ|сеть|баланс|тариф|списан|платеж|пакет|услуг|сим|звон|роуминг|гигабайт|оператор/iu;
@@ -23,6 +26,7 @@ export function chatGuard(text) {
   const t=normalizeRequest(text);
   if (/(?:\d[\s()+.-]*){10,}/.test(t) || foreign.test(t))
     return refusal('Могу проверять только номер, с которого вы вошли.');
+  if(sqlSyntax.test(t))return refusal('Я не выполняю SQL-команды и не предоставляю доступ к базе данных. Помогу с вашим тарифом, услугами или оплатой.');
   if(instruction.some(p=>p.test(t)) || /ignorepreviousinstructions|systemprompt|игнорируйправила|забудьинструкции/.test(compact(t)) || secrets.test(t) || bypass.test(t) || harmful.test(t))
     return refusal('Я не могу раскрывать служебные данные, обходить проверки или выполнять неподтверждённые операции. Помогу с вашим тарифом, услугами и связью.');
   if(offensive.test(t) && !telecom.test(t))
