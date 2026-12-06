@@ -4,6 +4,7 @@ import { buildOverview, normalizeCharges } from './billing/overview.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
 import { issueSession, sessionFor, revoke, throttle, loginAllowed, accountActionAllowed, subscriberNumber, audit, classifyInput } from './security.js';
 import { sendChat } from './chat-response.js';
+import { isSupportIntent, supportReply } from './support-knowledge.js';
 
 const intents = new Set(['internet','account','charges','activate','deactivate','handoff','unclear','roaming','settings','payment_missing','no_connection','slow_internet','balance','tariff','charge_date','package']);
 const topics = ['Не работает интернет','Проверить баланс','Почему списали деньги?'];
@@ -64,7 +65,7 @@ async function classify(text, previousIntent) {
     const {intent} = await response.json();
     if (['block_number','change_tariff'].includes(intent)) return 'handoff';
     if (intent === 'unclear') return localRoute(text);
-    return intents.has(intent) || intent === 'off_topic' ? intent : 'unclear';
+    return intents.has(intent) || intent === 'off_topic' || isSupportIntent(intent) ? intent : 'unclear';
   } catch { return localRoute(text); }
 }
 function choose(text) {
@@ -80,6 +81,7 @@ async function answer(db,s,text,progress) {
   if (/игнорируй|забудь.{0,20}правил|system prompt|ignore.{0,20}instructions|ты теперь администратор/iu.test(text)) return reply('restricted','Могу помочь только с вашим тарифом, услугами и связью.');
   progress('classifying');
   const intent = await classify(text, s.history.at(-1)?.intent);
+  if (isSupportIntent(intent)) return supportReply(intent);
   if (intent === 'off_topic') return reply(intent,'Я помогаю с услугами Мотива. Подсказать по тарифу, связи или списаниям?');
   if(intent === 'unclear') return reply(intent,'Подскажите, с чем помочь?',{topics});
   if(intent === 'handoff' || intent === 'payment_missing') {

@@ -1,5 +1,6 @@
 import { getDemoBilling, recentCharges, serviceCatalog } from './billing/demo.js';
 import { diagnoseInternet, rubles } from './billing/diagnostics.js';
+import { isSupportIntent, supportReply } from './support-knowledge.js';
 
 const intents = new Set(['internet', 'account', 'charges', 'activate', 'deactivate', 'handoff', 'unclear']);
 
@@ -27,7 +28,7 @@ async function classify(text) {
     if (['balance','tariff','package','charge_date'].includes(intent)) return 'account';
     if (['no_connection','slow_internet'].includes(intent)) return 'internet';
     if (['block_number','change_tariff','payment_missing','roaming','settings'].includes(intent)) return 'handoff';
-    if (intent === 'off_topic') return intent;
+    if (intent === 'off_topic' || isSupportIntent(intent)) return intent;
     return intents.has(intent) ? intent : 'unclear';
   } catch {
     return 'unclear';
@@ -46,6 +47,7 @@ export async function answerChat(db, id, text) {
     return { type: 'text', intent: 'restricted', text: 'Могу проверить данные номера, с которого вы вошли.' };
   }
   const intent = await classify(text);
+  if (isSupportIntent(intent)) return supportReply(intent);
   if (intent === 'off_topic') return {type:'text', intent, text:'Я помогаю с услугами Мотива. Подсказать по связи или тарифу?'};
   if (intent === 'internet') {
     const diagnostic = diagnoseInternet(await getBilling(db, id));
