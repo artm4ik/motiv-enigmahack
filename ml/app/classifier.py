@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 
 from .gigachat import access_token
 from .transport import open_request
+from .support_model import classify_support
 
 
 RULES = (
@@ -68,9 +69,15 @@ def _fallback(text):
 
 def classify(text, previous=None):
     normalized = text.casefold().replace("ё", "е")
-    for intent, pattern in RULES:
-        if re.search(pattern, normalized):
-            return {"intent": intent, "source": "rules"}
+    # Keep the existing transactional/escalation rules ahead of optional FAQ routing.
+    rule_intent = next((intent for intent, pattern in RULES if re.search(pattern, normalized)), None)
+    if rule_intent in {"handoff", "block_number", "change_tariff", "payment_missing", "charge_date", "activate", "deactivate"}:
+        return {"intent": rule_intent, "source": "rules"}
+    support = classify_support(normalized)
+    if support:
+        return {"intent": support, "source": "learned"}
+    if rule_intent:
+        return {"intent": rule_intent, "source": "rules"}
     if previous == "roaming" and re.fullmatch(r"а?\s*в\s+[а-я-]+[?!. ]*", normalized.strip()):
         return {"intent": "roaming", "source": "context"}
     words = [word for word in re.findall(r"[а-я]+", normalized) if word in MODEL_WORDS]
