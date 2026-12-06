@@ -36,6 +36,12 @@ export function expenseReply(charges){
 export function publicReply(text,{roamingContext=false}={}){
   const t=normalizeRequest(text);
   if(isPersonalChat(t))return reply('off_topic','Я виртуальный помощник МОТИВ и не могу вести личные диалоги с абонентом. С удовольствием помогу с вопросами связи, тарифов, услуг или оплаты.');
+  // A melody request is informational, not an instruction to play audio,
+  // subscribe, or select a specific recording. The song catalog is not verified.
+  if(/(?:гудок|гудки|гудка|гудков|мелоди[яиюе]).{0,30}(?:агутин|постав|установ|подключ|замен|выбрат)|(?:постав|установ|подключ|замен|выбрат).{0,30}(?:гудок|гудки|мелоди[яиюе])|агутин.{0,30}(?:гудок|гудки|мелоди[яиюе])/iu.test(t)&&/(?:гудок|гудки|гудка|гудков|мелоди[яиюе]|агутин)/iu.test(t)&&!/(?:не работает|не слыш|не могу|отключ|убрать|не хочу|списан|позови|оператор)/iu.test(t)){
+    const service=kb.services.find(x=>x.name==='Вместо гудков');
+    return reply('activate','Услуга «Вместо гудков» заменяет обычный сигнал ожидания мелодией. Наличие конкретной песни, включая композиции Агутина, и её отдельная стоимость в доступном каталоге не подтверждены. '+disclaimer+' Уточните мелодию и условия у оператора. Я ничего не подключал.',{fields:[['Услуга',service.name],['Справочная абонплата',service.price],['Наличие мелодии','Не подтверждено']],link:{label:'Официальные условия',url:kb.rules},topics});
+  }
   const option=kb.services.find(x=>new RegExp(x.match,'iu').test(t));
   if(option&&!/отключ|не работает|не могу|не приход|не хочу|почему списал/iu.test(t)){
     return reply('roaming',option.description+' '+option.conditions+' '+disclaimer+' Подключение только через оператора.',{fields:[['Услуга',option.name],['Стоимость',option.price]],link:{label:'Официальные условия',url:kb.rules},topics});
