@@ -89,6 +89,8 @@ export function classifyInput(text) {
   ];
   return (expandSupportPhrases(text).replace(/\bwi[- ]fi\b/g, 'wifi').match(/(?<![а-яёa-z0-9])[345]g(?![а-яёa-z0-9])|[а-яёa-z]+/gu) || [])
     .map(word => {
+      // Preserve phrase markers before legacy prefix rules (e.g. сайт → сайт).
+      if (['сайтыработают','мобданные','голосоваяпочта'].includes(word)) return word;
       const known = forms.find(([pattern]) => pattern.test(word))?.[1] ?? stems.find(stem => word.startsWith(stem)) ?? word;
       return forms.some(([, canonical]) => canonical === known) || stems.includes(known) || vocabulary.has(known)
         ? known : supportWord(word);
