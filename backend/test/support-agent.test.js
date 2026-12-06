@@ -25,6 +25,8 @@ test('model explanation receives scenario codes and cannot change the verified d
   assert.equal(await withExplanation(verified, () => {}), verified);
   const restricted = {type:'text', intent:'restricted', text:'Недоступно'};
   assert.equal(await withExplanation(restricted, () => {}), restricted);
+  const consent = {type:'text', intent:'unclear', text:'Передать вопрос оператору?', topics:['Позови оператора']};
+  assert.equal(await withExplanation(consent, () => {}), consent);
   assert.equal(request.mock.callCount(), 2);
 });
 

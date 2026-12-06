@@ -27,7 +27,7 @@ export async function withExplanation(result, progress) {
   if (process.env.GIGACHAT_AGENT_ENABLED !== 'true') return result;
   const scenario = result.type === 'diagnostic' ? result.reason :
     scenarios.has(result.type) ? result.type :
-      faq.has(result.intent) ? result.intent : result.intent === 'unclear' ? 'unclear' : null;
+      faq.has(result.intent) ? result.intent : null;
   if (!scenario || !throttle(generationBudget, 'process', 30)) return result;
   try {
     progress('explaining');
